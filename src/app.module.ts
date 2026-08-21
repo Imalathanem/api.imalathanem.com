@@ -7,6 +7,7 @@ import { CustomersModule } from './customers/customers.module';
 import { DatabaseModule } from './database/database.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { ProductionModule } from './production/production.module';
+import { ShippingModule } from './shipping/shipping.module';
 import { StockModule } from './stock/stock.module';
 import { UsersModule } from './users/users.module';
 import { WorkOrdersModule } from './work-orders/work-orders.module';
@@ -30,6 +31,7 @@ import { WorkOrdersModule } from './work-orders/work-orders.module';
     StockModule,
     WorkOrdersModule,
     ProductionModule,
+    ShippingModule,
   ],
   providers: [
     {
