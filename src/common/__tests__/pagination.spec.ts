@@ -30,7 +30,16 @@ describe('resolvePagination', () => {
 
 describe('paginate', () => {
   it('zarfi kurar', () => {
-    const result = paginate(['a', 'b'], 7, resolvePagination({ page: 2, pageSize: 2 }));
-    expect(result).toEqual({ items: ['a', 'b'], total: 7, page: 2, pageSize: 2 });
+    const result = paginate(
+      ['a', 'b'],
+      7,
+      resolvePagination({ page: 2, pageSize: 2 }),
+    );
+    expect(result).toEqual({
+      items: ['a', 'b'],
+      total: 7,
+      page: 2,
+      pageSize: 2,
+    });
   });
 });
