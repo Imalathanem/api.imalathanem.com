@@ -61,5 +61,14 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     await this.catalogDb
       .collection('stock_items')
       .createIndex({ organizationId: 1, sku: 1 }, { unique: true });
+    await this.catalogDb
+      .collection('production_jobs')
+      .createIndex({ organizationId: 1, createdAt: -1 });
+    await this.catalogDb
+      .collection('production_jobs')
+      .createIndex({ organizationId: 1, code: 1 }, { unique: true });
+    await this.catalogDb
+      .collection('production_jobs')
+      .createIndex({ organizationId: 1, workOrderId: 1 });
   }
 }

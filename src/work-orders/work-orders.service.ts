@@ -200,6 +200,65 @@ export class WorkOrdersService {
     return result;
   }
 
+  /**
+   * Bagli modullerin (uretim, sevkiyat) is emrini ileri tasimasi icin.
+   * updateStatus'un aksine tek adim sartı aranmaz; ama asla geri gitmez.
+   */
+  async syncStatus(
+    organizationId: ObjectId,
+    id: ObjectId,
+    status: WorkOrderStatus,
+    actorName: string,
+    reason: string,
+  ): Promise<void> {
+    const current = await this.collection().findOne({
+      _id: id,
+      organizationId,
+    });
+
+    if (!current) {
+      return;
+    }
+
+    const flow: WorkOrderStatus[] = [
+      'bekliyor',
+      'uretimde',
+      'sevkiyatta',
+      'tamamlandi',
+    ];
+
+    // Geriye donus yok: zaten daha ileri bir durumdaysa dokunma.
+    if (flow.indexOf(status) <= flow.indexOf(current.status)) {
+      return;
+    }
+
+    const now = new Date();
+    await this.collection().updateOne(
+      { _id: id, organizationId },
+      {
+        $set: {
+          status,
+          progress: progressForStatus(status, current.progress),
+          updatedAt: now,
+        },
+        $push: {
+          activity: {
+            $each: [
+              {
+                id: this.newActivityId(),
+                at: now,
+                actorName,
+                type: 'status' as const,
+                message: `Durum: ${WORK_ORDER_STATUS_LABELS[status]} (${reason})`,
+              },
+            ],
+            $position: 0,
+          },
+        },
+      },
+    );
+  }
+
   toResponse(doc: WorkOrderDocument): WorkOrderResponse {
     return {
       id: doc._id.toHexString(),
