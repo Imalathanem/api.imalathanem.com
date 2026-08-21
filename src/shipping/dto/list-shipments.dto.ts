@@ -14,8 +14,9 @@ import {
   ShipmentSort,
   ShipmentStatus,
 } from '../../common/shipping/shipping.constants';
+import { PaginationQueryDto } from '../../common/pagination/pagination.dto';
 
-export class ListShipmentsDto {
+export class ListShipmentsDto extends PaginationQueryDto {
   @IsOptional()
   @IsString()
   search?: string;

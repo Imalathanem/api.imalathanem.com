@@ -13,6 +13,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ObjectId } from 'mongodb';
+import { paginate, resolvePagination } from '../common/pagination/pagination';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -38,7 +39,7 @@ export class CustomersController {
     @CurrentUser() authUser: AuthenticatedUser,
     @Query() query: ListCustomersDto,
   ) {
-    const docs = await this.customersService.list(
+    const { docs, total } = await this.customersService.list(
       new ObjectId(authUser.organizationId),
       {
         search: query.search,
@@ -46,10 +47,16 @@ export class CustomersController {
         type: query.type,
         sort: query.sort,
         limit: query.limit,
+        page: query.page,
+        pageSize: query.pageSize,
       },
     );
 
-    return docs.map((doc) => this.customersService.toResponse(doc));
+    return paginate(
+      docs.map((doc) => this.customersService.toResponse(doc)),
+      total,
+      resolvePagination(query),
+    );
   }
 
   @Get('stats')

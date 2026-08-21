@@ -1,4 +1,5 @@
 import { ObjectId } from 'mongodb';
+import { PaginationInput } from '../../common/pagination/pagination';
 import {
   ProductionSort,
   ProductionStatus,
@@ -69,7 +70,7 @@ export interface ProductionStatsResponse {
   completed: number;
 }
 
-export interface ProductionListFilters {
+export interface ProductionListFilters extends PaginationInput {
   search?: string;
   status?: ProductionStatus | 'hepsi';
   workOrderId?: ObjectId;

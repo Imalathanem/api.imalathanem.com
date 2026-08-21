@@ -6,6 +6,7 @@ import {
   formatMoneyTr,
   TRANSACTION_TYPE_LABELS,
 } from '../common/customer/customer.constants';
+import { resolvePagination } from '../common/pagination/pagination';
 import { DatabaseService } from '../database/database.service';
 import { CUSTOMERS_COLLECTION } from './documents/customer.document';
 import {
@@ -39,7 +40,7 @@ export class CustomersService {
   async list(
     organizationId: ObjectId,
     filters: CustomerListFilters = {},
-  ): Promise<CustomerDocument[]> {
+  ): Promise<{ docs: CustomerDocument[]; total: number }> {
     const query = this.baseFilter(organizationId);
 
     const type = filters.type ?? 'hepsi';
@@ -76,15 +77,17 @@ export class CustomersService {
       sortSpec = { balance: -1 };
     }
 
-    let cursor = this.collection()
+    const pagination = resolvePagination(filters);
+    const total = await this.collection().countDocuments(query);
+
+    const docs = await this.collection()
       .find(query, { collation: { locale: 'tr' } })
-      .sort(sortSpec);
+      .sort(sortSpec)
+      .skip(pagination.skip)
+      .limit(filters.limit ?? pagination.pageSize)
+      .toArray();
 
-    if (filters.limit !== undefined) {
-      cursor = cursor.limit(filters.limit);
-    }
-
-    return cursor.toArray();
+    return { docs, total };
   }
 
   async getStats(organizationId: ObjectId): Promise<CustomerStatsResponse> {

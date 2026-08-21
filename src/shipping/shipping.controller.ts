@@ -14,6 +14,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ObjectId } from 'mongodb';
+import { paginate, resolvePagination } from '../common/pagination/pagination';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -43,7 +44,7 @@ export class ShippingController {
     @CurrentUser() authUser: AuthenticatedUser,
     @Query() query: ListShipmentsDto,
   ) {
-    const docs = await this.shippingService.list(
+    const { docs, total } = await this.shippingService.list(
       new ObjectId(authUser.organizationId),
       {
         search: query.search,
@@ -56,10 +57,16 @@ export class ShippingController {
           : undefined,
         sort: query.sort,
         limit: query.limit,
+        page: query.page,
+        pageSize: query.pageSize,
       },
     );
 
-    return docs.map((doc) => this.shippingService.toResponse(doc));
+    return paginate(
+      docs.map((doc) => this.shippingService.toResponse(doc)),
+      total,
+      resolvePagination(query),
+    );
   }
 
   @Get('stats')

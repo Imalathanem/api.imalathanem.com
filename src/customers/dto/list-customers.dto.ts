@@ -8,8 +8,9 @@ import {
   CustomerTone,
   CustomerType,
 } from '../../common/customer/customer.constants';
+import { PaginationQueryDto } from '../../common/pagination/pagination.dto';
 
-export class ListCustomersDto {
+export class ListCustomersDto extends PaginationQueryDto {
   @IsOptional()
   @IsString()
   search?: string;

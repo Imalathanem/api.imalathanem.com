@@ -6,8 +6,9 @@ import {
   StockSort,
   StockTone,
 } from '../../common/stock/stock.constants';
+import { PaginationQueryDto } from '../../common/pagination/pagination.dto';
 
-export class ListStockDto {
+export class ListStockDto extends PaginationQueryDto {
   @IsOptional()
   @IsString()
   search?: string;

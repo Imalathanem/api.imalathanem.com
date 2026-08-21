@@ -14,8 +14,9 @@ import {
   ProductionSort,
   ProductionStatus,
 } from '../../common/production/production.constants';
+import { PaginationQueryDto } from '../../common/pagination/pagination.dto';
 
-export class ListProductionDto {
+export class ListProductionDto extends PaginationQueryDto {
   @IsOptional()
   @IsString()
   search?: string;

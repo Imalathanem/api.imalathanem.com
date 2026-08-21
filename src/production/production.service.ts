@@ -4,13 +4,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomBytes } from 'crypto';
-import { Filter, MongoServerError, ObjectId } from 'mongodb';
+import { Document, Filter, MongoServerError, ObjectId } from 'mongodb';
 import {
   nextProductionStatus,
   PRODUCTION_STATUS_LABELS,
   progressForProductionStatus,
   ProductionStatus,
 } from '../common/production/production.constants';
+import { resolvePagination } from '../common/pagination/pagination';
 import { DatabaseService } from '../database/database.service';
 import { WorkOrdersService } from '../work-orders/work-orders.service';
 import { PRODUCTION_COLLECTION } from './documents/production.document';
@@ -22,6 +23,13 @@ import {
   ProductionStatsResponse,
   UpdateProductionInput,
 } from './types/production.types';
+
+const STATUS_FLOW: ProductionStatus[] = [
+  'kuyrukta',
+  'uretimde',
+  'kalite',
+  'tamamlandi',
+];
 
 const DUPLICATE_KEY_ERROR = 11000;
 const CODE_RETRY_LIMIT = 5;
@@ -54,7 +62,7 @@ export class ProductionService {
   async list(
     organizationId: ObjectId,
     filters: ProductionListFilters = {},
-  ): Promise<ProductionDocument[]> {
+  ): Promise<{ docs: ProductionDocument[]; total: number }> {
     const query = this.baseFilter(organizationId);
 
     const status = filters.status ?? 'hepsi';
@@ -79,35 +87,41 @@ export class ProductionService {
     }
 
     const sort = filters.sort ?? 'yeni';
-    let sortSpec: Record<string, 1 | -1> = { createdAt: -1 };
-    if (sort === 'termin') {
-      sortSpec = { dueDate: 1 };
-    } else if (sort === 'durum') {
-      sortSpec = { status: 1, createdAt: -1 };
-    }
+    const pagination = resolvePagination(filters);
+    const total = await this.collection().countDocuments(query);
 
-    let cursor = this.collection().find(query).sort(sortSpec);
-
-    if (filters.limit !== undefined) {
-      cursor = cursor.limit(filters.limit);
-    }
-
-    const docs = await cursor.toArray();
-
-    // Durum siralamasi alfabetik degil, akis sirasina gore olmali.
+    // Durum siralamasi akis sirasina gore olmali. Bellekte siralamak
+    // sayfalamayi bozar, bu yuzden $indexOfArray ile sunucuda yapilir.
     if (sort === 'durum') {
-      const order: ProductionStatus[] = [
-        'kuyrukta',
-        'uretimde',
-        'kalite',
-        'tamamlandi',
-      ];
-      return docs.sort(
-        (a, b) => order.indexOf(a.status) - order.indexOf(b.status),
-      );
+      const docs = await this.collection()
+        .aggregate<ProductionDocument>([
+          { $match: query as Document },
+          {
+            $addFields: {
+              statusRank: { $indexOfArray: [STATUS_FLOW, '$status'] },
+            },
+          },
+          { $sort: { statusRank: 1, createdAt: -1 } },
+          { $skip: pagination.skip },
+          { $limit: filters.limit ?? pagination.pageSize },
+          { $unset: 'statusRank' },
+        ])
+        .toArray();
+
+      return { docs, total };
     }
 
-    return docs;
+    const sortSpec: Record<string, 1 | -1> =
+      sort === 'termin' ? { dueDate: 1 } : { createdAt: -1 };
+
+    const docs = await this.collection()
+      .find(query)
+      .sort(sortSpec)
+      .skip(pagination.skip)
+      .limit(filters.limit ?? pagination.pageSize)
+      .toArray();
+
+    return { docs, total };
   }
 
   async getStats(organizationId: ObjectId): Promise<ProductionStatsResponse> {

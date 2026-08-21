@@ -2,7 +2,10 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   NotFoundException,
   Param,
   Patch,
@@ -19,9 +22,12 @@ import { AuthenticatedUser } from '../auth/types/auth.types';
 import { CustomersService } from '../customers/customers.service';
 import { CustomerDocument } from '../customers/types/customer.types';
 import { UsersService } from '../users/users.service';
+import { paginate, resolvePagination } from '../common/pagination/pagination';
+import { AddNoteDto } from './dto/add-note.dto';
 import { CreateWorkOrderDto } from './dto/create-work-order.dto';
 import { ListWorkOrdersDto } from './dto/list-work-orders.dto';
 import { UpdateWorkOrderStatusDto } from './dto/update-work-order-status.dto';
+import { UpdateWorkOrderDto } from './dto/update-work-order.dto';
 import { WorkOrdersService } from './work-orders.service';
 
 @Controller('work-orders')
@@ -38,7 +44,7 @@ export class WorkOrdersController {
     @CurrentUser() authUser: AuthenticatedUser,
     @Query() query: ListWorkOrdersDto,
   ) {
-    const docs = await this.workOrdersService.list(
+    const { docs, total } = await this.workOrdersService.list(
       new ObjectId(authUser.organizationId),
       {
         search: query.search,
@@ -47,11 +53,16 @@ export class WorkOrdersController {
           : undefined,
         status: query.status,
         sort: query.sort,
-        limit: query.limit,
+        page: query.page,
+        pageSize: query.pageSize,
       },
     );
 
-    return docs.map((doc) => this.workOrdersService.toResponse(doc));
+    return paginate(
+      docs.map((doc) => this.workOrdersService.toResponse(doc)),
+      total,
+      resolvePagination(query),
+    );
   }
 
   @Get('stats')
@@ -66,13 +77,9 @@ export class WorkOrdersController {
     @CurrentUser() authUser: AuthenticatedUser,
     @Param('id') id: string,
   ) {
-    if (!ObjectId.isValid(id)) {
-      throw new NotFoundException('İş emri bulunamadı');
-    }
-
     const doc = await this.workOrdersService.findById(
       new ObjectId(authUser.organizationId),
-      new ObjectId(id),
+      this.toObjectId(id),
     );
 
     return this.workOrdersService.toResponse(doc);
@@ -109,6 +116,66 @@ export class WorkOrdersController {
     return this.workOrdersService.toResponse(doc);
   }
 
+  @Patch(':id')
+  @Roles('owner', 'teklif')
+  async update(
+    @CurrentUser() authUser: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateWorkOrderDto,
+  ) {
+    const organizationId = new ObjectId(authUser.organizationId);
+    const customer = await this.resolveCustomer(organizationId, dto.customerId);
+
+    const doc = await this.workOrdersService.update(
+      organizationId,
+      this.toObjectId(id),
+      {
+        customerId: customer?._id,
+        customerName: customer?.name ?? dto.customerName,
+        productName: dto.productName,
+        quantity: dto.quantity,
+        unit: dto.unit,
+        dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
+        assigneeName: dto.assigneeName,
+        note: dto.note,
+      },
+    );
+
+    return this.workOrdersService.toResponse(doc);
+  }
+
+  @Delete(':id')
+  @Roles('owner')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async remove(
+    @CurrentUser() authUser: AuthenticatedUser,
+    @Param('id') id: string,
+  ): Promise<void> {
+    await this.workOrdersService.softDelete(
+      new ObjectId(authUser.organizationId),
+      this.toObjectId(id),
+    );
+  }
+
+  /** Not ekleme her role acik: sahadaki herkes iş emrine bilgi düşebilmeli. */
+  @Post(':id/notes')
+  async addNote(
+    @CurrentUser() authUser: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: AddNoteDto,
+  ) {
+    const actorName = await this.resolveActorName(authUser.userId);
+
+    const doc = await this.workOrdersService.addNote(
+      new ObjectId(authUser.organizationId),
+      this.toObjectId(id),
+      dto.message,
+      actorName,
+    );
+
+    return this.workOrdersService.toResponse(doc);
+  }
+
   @Patch(':id/status')
   @Roles('owner', 'usta', 'sofor')
   async updateStatus(
@@ -116,15 +183,11 @@ export class WorkOrdersController {
     @Param('id') id: string,
     @Body() dto: UpdateWorkOrderStatusDto,
   ) {
-    if (!ObjectId.isValid(id)) {
-      throw new NotFoundException('İş emri bulunamadı');
-    }
-
     const actorName = await this.resolveActorName(authUser.userId);
 
     const doc = await this.workOrdersService.updateStatus(
       new ObjectId(authUser.organizationId),
-      new ObjectId(id),
+      this.toObjectId(id),
       dto.status,
       actorName,
     );
@@ -153,6 +216,14 @@ export class WorkOrdersController {
     }
 
     return customer;
+  }
+
+  private toObjectId(id: string): ObjectId {
+    if (!ObjectId.isValid(id)) {
+      throw new NotFoundException('İş emri bulunamadı');
+    }
+
+    return new ObjectId(id);
   }
 
   private async resolveActorName(userId: string): Promise<string> {

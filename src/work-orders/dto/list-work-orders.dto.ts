@@ -14,8 +14,9 @@ import {
   WorkOrderSort,
   WorkOrderStatus,
 } from '../../common/work-order/work-order.constants';
+import { PaginationQueryDto } from '../../common/pagination/pagination.dto';
 
-export class ListWorkOrdersDto {
+export class ListWorkOrdersDto extends PaginationQueryDto {
   @IsOptional()
   @IsString()
   search?: string;

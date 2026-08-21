@@ -11,6 +11,7 @@ import {
   STOCK_MOVEMENT_LABELS,
   STOCK_UNIT_LABELS,
 } from '../common/stock/stock.constants';
+import { resolvePagination } from '../common/pagination/pagination';
 import { DatabaseService } from '../database/database.service';
 import { STOCK_COLLECTION } from './documents/stock.document';
 import {
@@ -43,7 +44,7 @@ export class StockService {
   async list(
     organizationId: ObjectId,
     filters: StockListFilters = {},
-  ): Promise<StockDocument[]> {
+  ): Promise<{ docs: StockDocument[]; total: number }> {
     const query = this.baseFilter(organizationId);
 
     // Ton saklanmadığı için quantity/minLevel karşılaştırması $expr ile yapılır.
@@ -77,15 +78,17 @@ export class StockService {
       sortSpec = { quantity: 1 };
     }
 
-    let cursor = this.collection()
+    const pagination = resolvePagination(filters);
+    const total = await this.collection().countDocuments(query);
+
+    const docs = await this.collection()
       .find(query, { collation: { locale: 'tr' } })
-      .sort(sortSpec);
+      .sort(sortSpec)
+      .skip(pagination.skip)
+      .limit(filters.limit ?? pagination.pageSize)
+      .toArray();
 
-    if (filters.limit !== undefined) {
-      cursor = cursor.limit(filters.limit);
-    }
-
-    return cursor.toArray();
+    return { docs, total };
   }
 
   async getStats(organizationId: ObjectId): Promise<StockStatsResponse> {

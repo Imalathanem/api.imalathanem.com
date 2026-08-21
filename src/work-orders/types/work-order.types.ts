@@ -1,4 +1,5 @@
 import { ObjectId } from 'mongodb';
+import { PaginationInput } from '../../common/pagination/pagination';
 import {
   WorkOrderSort,
   WorkOrderStatus,
@@ -31,6 +32,7 @@ export interface WorkOrderDocument {
   assigneeName: string | null;
   note: string | null;
   activity: WorkOrderActivityDocument[];
+  deletedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -68,12 +70,23 @@ export interface WorkOrderStatsResponse {
   completed: number;
 }
 
-export interface WorkOrderListFilters {
+export interface WorkOrderListFilters extends PaginationInput {
   search?: string;
   customerId?: ObjectId;
   status?: WorkOrderStatus | 'hepsi';
   sort?: WorkOrderSort;
   limit?: number;
+}
+
+export interface UpdateWorkOrderInput {
+  customerId?: ObjectId | null;
+  customerName?: string;
+  productName?: string;
+  quantity?: number;
+  unit?: WorkOrderUnit;
+  dueDate?: Date;
+  assigneeName?: string | null;
+  note?: string | null;
 }
 
 export interface CreateWorkOrderInput {

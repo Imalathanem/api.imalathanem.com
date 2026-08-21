@@ -4,12 +4,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomBytes } from 'crypto';
-import { Filter, MongoServerError, ObjectId } from 'mongodb';
+import { Document, Filter, MongoServerError, ObjectId } from 'mongodb';
 import {
   nextShipmentStatus,
   SHIPMENT_STATUS_LABELS,
   ShipmentStatus,
 } from '../common/shipping/shipping.constants';
+import { resolvePagination } from '../common/pagination/pagination';
 import { DatabaseService } from '../database/database.service';
 import { WorkOrdersService } from '../work-orders/work-orders.service';
 import { SHIPMENTS_COLLECTION } from './documents/shipment.document';
@@ -21,6 +22,8 @@ import {
   ShipmentStatsResponse,
   UpdateShipmentInput,
 } from './types/shipment.types';
+
+const STATUS_FLOW: ShipmentStatus[] = ['hazirlaniyor', 'yolda', 'teslim'];
 
 const DUPLICATE_KEY_ERROR = 11000;
 const CODE_RETRY_LIMIT = 5;
@@ -45,7 +48,7 @@ export class ShippingService {
   async list(
     organizationId: ObjectId,
     filters: ShipmentListFilters = {},
-  ): Promise<ShipmentDocument[]> {
+  ): Promise<{ docs: ShipmentDocument[]; total: number }> {
     const query = this.baseFilter(organizationId);
 
     const status = filters.status ?? 'hepsi';
@@ -76,30 +79,41 @@ export class ShippingService {
     }
 
     const sort = filters.sort ?? 'yeni';
-    let sortSpec: Record<string, 1 | -1> = { createdAt: -1 };
-    if (sort === 'termin') {
-      sortSpec = { dueDate: 1 };
-    } else if (sort === 'durum') {
-      sortSpec = { status: 1, createdAt: -1 };
-    }
+    const pagination = resolvePagination(filters);
+    const total = await this.collection().countDocuments(query);
 
-    let cursor = this.collection().find(query).sort(sortSpec);
-
-    if (filters.limit !== undefined) {
-      cursor = cursor.limit(filters.limit);
-    }
-
-    const docs = await cursor.toArray();
-
-    // Durum siralamasi akis sirasina gore, alfabetik degil.
+    // Durum siralamasi akis sirasina gore; sayfalama ile dogru calissin diye
+    // bellekte degil, $indexOfArray ile sunucuda siralanir.
     if (sort === 'durum') {
-      const order: ShipmentStatus[] = ['hazirlaniyor', 'yolda', 'teslim'];
-      return docs.sort(
-        (a, b) => order.indexOf(a.status) - order.indexOf(b.status),
-      );
+      const docs = await this.collection()
+        .aggregate<ShipmentDocument>([
+          { $match: query as Document },
+          {
+            $addFields: {
+              statusRank: { $indexOfArray: [STATUS_FLOW, '$status'] },
+            },
+          },
+          { $sort: { statusRank: 1, createdAt: -1 } },
+          { $skip: pagination.skip },
+          { $limit: filters.limit ?? pagination.pageSize },
+          { $unset: 'statusRank' },
+        ])
+        .toArray();
+
+      return { docs, total };
     }
 
-    return docs;
+    const sortSpec: Record<string, 1 | -1> =
+      sort === 'termin' ? { dueDate: 1 } : { createdAt: -1 };
+
+    const docs = await this.collection()
+      .find(query)
+      .sort(sortSpec)
+      .skip(pagination.skip)
+      .limit(filters.limit ?? pagination.pageSize)
+      .toArray();
+
+    return { docs, total };
   }
 
   async getStats(organizationId: ObjectId): Promise<ShipmentStatsResponse> {

@@ -1,4 +1,5 @@
 import { ObjectId } from 'mongodb';
+import { PaginationInput } from '../../common/pagination/pagination';
 import {
   CustomerSort,
   CustomerTone,
@@ -60,7 +61,7 @@ export interface CustomerStatsResponse {
   payable: number;
 }
 
-export interface CustomerListFilters {
+export interface CustomerListFilters extends PaginationInput {
   search?: string;
   tone?: CustomerTone | 'hepsi';
   type?: CustomerType | 'hepsi';

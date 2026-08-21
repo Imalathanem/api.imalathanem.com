@@ -1,4 +1,5 @@
 import { ObjectId } from 'mongodb';
+import { PaginationInput } from '../../common/pagination/pagination';
 import {
   ShipmentSort,
   ShipmentStatus,
@@ -72,7 +73,7 @@ export interface ShipmentStatsResponse {
   delivered: number;
 }
 
-export interface ShipmentListFilters {
+export interface ShipmentListFilters extends PaginationInput {
   search?: string;
   status?: ShipmentStatus | 'hepsi';
   customerId?: ObjectId;

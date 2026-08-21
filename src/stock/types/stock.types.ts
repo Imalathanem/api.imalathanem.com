@@ -1,4 +1,5 @@
 import { ObjectId } from 'mongodb';
+import { PaginationInput } from '../../common/pagination/pagination';
 import {
   StockMovementType,
   StockSort,
@@ -65,7 +66,7 @@ export interface StockStatsResponse {
   empty: number;
 }
 
-export interface StockListFilters {
+export interface StockListFilters extends PaginationInput {
   search?: string;
   tone?: StockTone | 'hepsi';
   sort?: StockSort;
