@@ -1,0 +1,47 @@
+import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Db, MongoClient } from 'mongodb';
+
+@Injectable()
+export class DatabaseService implements OnModuleInit, OnModuleDestroy {
+  private readonly client: MongoClient;
+  private readonly catalogDb: Db;
+
+  constructor(private readonly configService: ConfigService) {
+    const uri = this.configService.getOrThrow<string>('MONGODB_URI');
+    const catalogDbName =
+      this.configService.get<string>('MONGODB_CATALOG_DB') ?? 'hane_katalog';
+
+    this.client = new MongoClient(uri);
+    this.catalogDb = this.client.db(catalogDbName);
+  }
+
+  getCatalogDb(): Db {
+    return this.catalogDb;
+  }
+
+  async onModuleInit(): Promise<void> {
+    await this.client.connect();
+    await this.ensureIndexes();
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.client.close();
+  }
+
+  private async ensureIndexes(): Promise<void> {
+    await this.catalogDb
+      .collection('users')
+      .createIndex({ email: 1 }, { unique: true });
+    await this.catalogDb
+      .collection('organizations')
+      .createIndex({ slug: 1 }, { unique: true });
+    await this.catalogDb.collection('users').createIndex({ organizationId: 1 });
+    await this.catalogDb
+      .collection('work_orders')
+      .createIndex({ organizationId: 1, createdAt: -1 });
+    await this.catalogDb
+      .collection('work_orders')
+      .createIndex({ organizationId: 1, code: 1 }, { unique: true });
+  }
+}

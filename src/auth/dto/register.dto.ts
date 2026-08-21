@@ -1,0 +1,38 @@
+import {
+  IsEmail,
+  IsNotEmpty,
+  IsString,
+  Matches,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
+
+export class RegisterDto {
+  @IsString()
+  @IsNotEmpty({ message: 'İmalathane adı zorunludur' })
+  @MaxLength(120)
+  organizationName!: string;
+
+  @IsString()
+  @IsNotEmpty({ message: 'Ad soyad zorunludur' })
+  @MaxLength(120)
+  name!: string;
+
+  @IsEmail({}, { message: 'Geçerli bir e-posta adresi girin' })
+  @MaxLength(254)
+  email!: string;
+
+  @IsString()
+  @IsNotEmpty({ message: 'Telefon zorunludur' })
+  @Matches(/^(\+90|0)?[1-9]\d{9}$/, {
+    message: 'Geçerli bir telefon numarası girin',
+  })
+  phone!: string;
+
+  @IsString()
+  @MinLength(8, { message: 'Şifre en az 8 karakter olmalıdır' })
+  @Matches(/^(?=.*[A-Za-z])(?=.*\d).+$/, {
+    message: 'Şifre en az bir harf ve bir rakam içermelidir',
+  })
+  password!: string;
+}

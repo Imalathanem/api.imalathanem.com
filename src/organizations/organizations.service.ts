@@ -1,0 +1,146 @@
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { ObjectId } from 'mongodb';
+import {
+  getAvailableRoles,
+  normalizeProcessSteps,
+  ProcessStep,
+} from '../common/process/process.constants';
+import { slugifyOrganizationName } from '../common/utils/slug.util';
+import { DatabaseService } from '../database/database.service';
+import { ORGANIZATIONS_COLLECTION } from './documents/organization.document';
+import {
+  OrganizationDocument,
+  OrganizationResponse,
+} from './types/organization.types';
+
+@Injectable()
+export class OrganizationsService {
+  constructor(private readonly databaseService: DatabaseService) {}
+
+  async create(name: string): Promise<OrganizationDocument> {
+    const slug = await this.generateUniqueSlug(name);
+    const now = new Date();
+
+    const organization: OrganizationDocument = {
+      _id: new ObjectId(),
+      name: name.trim(),
+      slug,
+      status: 'active',
+      processSteps: null,
+      processConfiguredAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const collection = this.databaseService
+      .getCatalogDb()
+      .collection<OrganizationDocument>(ORGANIZATIONS_COLLECTION);
+
+    await collection.insertOne(organization);
+    return organization;
+  }
+
+  async findById(id: ObjectId): Promise<OrganizationDocument> {
+    const organization = await this.databaseService
+      .getCatalogDb()
+      .collection<OrganizationDocument>(ORGANIZATIONS_COLLECTION)
+      .findOne({ _id: id });
+
+    if (!organization) {
+      throw new NotFoundException('Firma bulunamadı');
+    }
+
+    return this.withProcessDefaults(organization);
+  }
+
+  async updateProcessSteps(
+    id: ObjectId,
+    steps: ProcessStep[],
+  ): Promise<OrganizationDocument> {
+    const normalized = normalizeProcessSteps(steps);
+    const now = new Date();
+
+    const result = await this.databaseService
+      .getCatalogDb()
+      .collection<OrganizationDocument>(ORGANIZATIONS_COLLECTION)
+      .findOneAndUpdate(
+        { _id: id },
+        {
+          $set: {
+            processSteps: normalized,
+            processConfiguredAt: now,
+            updatedAt: now,
+          },
+        },
+        { returnDocument: 'after' },
+      );
+
+    if (!result) {
+      throw new NotFoundException('Firma bulunamadı');
+    }
+
+    return this.withProcessDefaults(result);
+  }
+
+  toResponse(organization: OrganizationDocument): OrganizationResponse {
+    const processSteps = organization.processSteps ?? null;
+
+    return {
+      id: organization._id.toHexString(),
+      name: organization.name,
+      slug: organization.slug,
+      processSteps,
+      processConfiguredAt: organization.processConfiguredAt
+        ? organization.processConfiguredAt.toISOString()
+        : null,
+      availableRoles: getAvailableRoles(processSteps),
+    };
+  }
+
+  async deleteById(id: ObjectId): Promise<void> {
+    await this.databaseService
+      .getCatalogDb()
+      .collection<OrganizationDocument>(ORGANIZATIONS_COLLECTION)
+      .deleteOne({ _id: id });
+  }
+
+  private withProcessDefaults(
+    organization: OrganizationDocument,
+  ): OrganizationDocument {
+    return {
+      ...organization,
+      processSteps: organization.processSteps ?? null,
+      processConfiguredAt: organization.processConfiguredAt ?? null,
+    };
+  }
+
+  private async generateUniqueSlug(name: string): Promise<string> {
+    const baseSlug = slugifyOrganizationName(name);
+
+    if (!baseSlug) {
+      throw new ConflictException('Firma adından geçerli bir slug üretilemedi');
+    }
+
+    const collection = this.databaseService
+      .getCatalogDb()
+      .collection<OrganizationDocument>(ORGANIZATIONS_COLLECTION);
+
+    let candidate = baseSlug;
+    let suffix = 2;
+
+    while (await collection.findOne({ slug: candidate })) {
+      candidate = `${baseSlug}-${suffix}`;
+      suffix += 1;
+
+      if (suffix > 100) {
+        throw new ConflictException('Firma slug çakışması çözülemedi');
+      }
+    }
+
+    return candidate;
+  }
+}
