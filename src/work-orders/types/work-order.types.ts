@@ -19,6 +19,8 @@ export interface WorkOrderDocument {
   _id: ObjectId;
   organizationId: ObjectId;
   code: string;
+  /** Cari karta referans. Eski kayitlarda null olabilir. */
+  customerId: ObjectId | null;
   customerName: string;
   productName: string;
   quantity: number;
@@ -44,6 +46,7 @@ export interface WorkOrderActivityResponse {
 export interface WorkOrderResponse {
   id: string;
   code: string;
+  customerId: string | null;
   customerName: string;
   productName: string;
   quantity: number;
@@ -67,6 +70,7 @@ export interface WorkOrderStatsResponse {
 
 export interface WorkOrderListFilters {
   search?: string;
+  customerId?: ObjectId;
   status?: WorkOrderStatus | 'hepsi';
   sort?: WorkOrderSort;
   limit?: number;
@@ -74,6 +78,7 @@ export interface WorkOrderListFilters {
 
 export interface CreateWorkOrderInput {
   organizationId: ObjectId;
+  customerId: ObjectId | null;
   customerName: string;
   productName: string;
   quantity: number;

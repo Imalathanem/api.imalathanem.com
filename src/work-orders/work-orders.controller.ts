@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -15,6 +16,8 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { AuthenticatedUser } from '../auth/types/auth.types';
+import { CustomersService } from '../customers/customers.service';
+import { CustomerDocument } from '../customers/types/customer.types';
 import { UsersService } from '../users/users.service';
 import { CreateWorkOrderDto } from './dto/create-work-order.dto';
 import { ListWorkOrdersDto } from './dto/list-work-orders.dto';
@@ -27,6 +30,7 @@ export class WorkOrdersController {
   constructor(
     private readonly workOrdersService: WorkOrdersService,
     private readonly usersService: UsersService,
+    private readonly customersService: CustomersService,
   ) {}
 
   @Get()
@@ -38,6 +42,9 @@ export class WorkOrdersController {
       new ObjectId(authUser.organizationId),
       {
         search: query.search,
+        customerId: query.customerId
+          ? new ObjectId(query.customerId)
+          : undefined,
         status: query.status,
         sort: query.sort,
         limit: query.limit,
@@ -77,11 +84,19 @@ export class WorkOrdersController {
     @CurrentUser() authUser: AuthenticatedUser,
     @Body() dto: CreateWorkOrderDto,
   ) {
+    const organizationId = new ObjectId(authUser.organizationId);
     const actorName = await this.resolveActorName(authUser.userId);
+    const customer = await this.resolveCustomer(organizationId, dto.customerId);
+    const customerName = customer?.name ?? dto.customerName?.trim();
+
+    if (!customerName) {
+      throw new BadRequestException('Müşteri seçin veya müşteri adı girin');
+    }
 
     const doc = await this.workOrdersService.create({
-      organizationId: new ObjectId(authUser.organizationId),
-      customerName: dto.customerName,
+      organizationId,
+      customerId: customer?._id ?? null,
+      customerName,
       productName: dto.productName,
       quantity: dto.quantity,
       unit: dto.unit,
@@ -115,6 +130,29 @@ export class WorkOrdersController {
     );
 
     return this.workOrdersService.toResponse(doc);
+  }
+
+  /** customerId verilmişse cariyi doğrular; müşteri tipinde olmayanı reddeder. */
+  private async resolveCustomer(
+    organizationId: ObjectId,
+    customerId: string | undefined,
+  ): Promise<CustomerDocument | null> {
+    if (!customerId) {
+      return null;
+    }
+
+    const customer = await this.customersService.findById(
+      organizationId,
+      new ObjectId(customerId),
+    );
+
+    if (customer.type !== 'musteri') {
+      throw new BadRequestException(
+        'Seçilen cari müşteri değil, iş emri açılamaz',
+      );
+    }
+
+    return customer;
   }
 
   private async resolveActorName(userId: string): Promise<string> {

@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import {
   IsDateString,
   IsIn,
+  IsMongoId,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -15,10 +16,16 @@ import {
 } from '../../common/work-order/work-order.constants';
 
 export class CreateWorkOrderDto {
+  /** Cari karttan seçilen müşteri. Verilirse unvan karttan alınır. */
+  @IsOptional()
+  @IsMongoId({ message: 'Geçersiz müşteri' })
+  customerId?: string;
+
+  /** customerId verilmediğinde zorunlu: serbest metin müşteri adı. */
+  @IsOptional()
   @IsString()
-  @IsNotEmpty({ message: 'Müşteri adı zorunludur' })
   @MaxLength(200)
-  customerName!: string;
+  customerName?: string;
 
   @IsString()
   @IsNotEmpty({ message: 'Ürün adı zorunludur' })

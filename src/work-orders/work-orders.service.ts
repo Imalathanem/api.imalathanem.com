@@ -42,6 +42,10 @@ export class WorkOrdersService {
       query.status = status;
     }
 
+    if (filters.customerId) {
+      query.customerId = filters.customerId;
+    }
+
     const search = filters.search?.trim();
     if (search) {
       const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -118,6 +122,7 @@ export class WorkOrdersService {
       _id: new ObjectId(),
       organizationId: input.organizationId,
       code,
+      customerId: input.customerId,
       customerName: input.customerName.trim(),
       productName: input.productName.trim(),
       quantity: input.quantity,
@@ -199,6 +204,7 @@ export class WorkOrdersService {
     return {
       id: doc._id.toHexString(),
       code: doc.code,
+      customerId: doc.customerId?.toHexString() ?? null,
       customerName: doc.customerName,
       productName: doc.productName,
       quantity: doc.quantity,

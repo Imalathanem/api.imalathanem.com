@@ -1,5 +1,13 @@
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import {
+  IsIn,
+  IsInt,
+  IsMongoId,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+} from 'class-validator';
 import {
   WORK_ORDER_SORTS,
   WORK_ORDER_STATUSES,
@@ -11,6 +19,11 @@ export class ListWorkOrdersDto {
   @IsOptional()
   @IsString()
   search?: string;
+
+  /** Belirli bir carinin iş emirleri. */
+  @IsOptional()
+  @IsMongoId({ message: 'Geçersiz müşteri' })
+  customerId?: string;
 
   @IsOptional()
   @IsIn([...WORK_ORDER_STATUSES, 'hepsi'], {
