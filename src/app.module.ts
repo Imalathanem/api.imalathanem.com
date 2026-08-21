@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module';
+import { CustomersModule } from './customers/customers.module';
 import { DatabaseModule } from './database/database.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { UsersModule } from './users/users.module';
@@ -23,6 +24,7 @@ import { WorkOrdersModule } from './work-orders/work-orders.module';
     OrganizationsModule,
     UsersModule,
     AuthModule,
+    CustomersModule,
     WorkOrdersModule,
   ],
   providers: [
