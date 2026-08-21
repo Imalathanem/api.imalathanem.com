@@ -1,0 +1,28 @@
+import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { ObjectId } from 'mongodb';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { AuthenticatedUser } from '../auth/types/auth.types';
+import { ReportRangeDto } from './dto/report-range.dto';
+import { ReportsService } from './reports.service';
+
+@Controller('reports')
+@UseGuards(JwtAuthGuard, RolesGuard)
+export class ReportsController {
+  constructor(private readonly reportsService: ReportsService) {}
+
+  @Get('summary')
+  async summary(
+    @CurrentUser() authUser: AuthenticatedUser,
+    @Query() query: ReportRangeDto,
+  ) {
+    const { from, to } = this.reportsService.resolveRange(query.from, query.to);
+
+    return this.reportsService.getSummary(
+      new ObjectId(authUser.organizationId),
+      from,
+      to,
+    );
+  }
+}

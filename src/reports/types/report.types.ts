@@ -1,0 +1,61 @@
+import { ProductionStatus } from '../../common/production/production.constants';
+import { ShipmentStatus } from '../../common/shipping/shipping.constants';
+import { WorkOrderStatus } from '../../common/work-order/work-order.constants';
+
+export interface CountByKey<T extends string> {
+  key: T;
+  count: number;
+}
+
+export interface MonthlyCount {
+  /** YYYY-MM */
+  month: string;
+  count: number;
+}
+
+export interface CriticalStockRow {
+  id: string;
+  code: string;
+  name: string;
+  quantity: number;
+  minLevel: number;
+  unit: string;
+}
+
+export interface CustomerBalanceRow {
+  id: string;
+  code: string;
+  name: string;
+  balance: number;
+}
+
+export interface ReportSummaryResponse {
+  range: { from: string; to: string };
+  workOrders: {
+    total: number;
+    byStatus: CountByKey<WorkOrderStatus>[];
+    byMonth: MonthlyCount[];
+    /** Olusturma-tamamlanma arasi ortalama gun; hic tamamlanan yoksa null. */
+    avgCompletionDays: number | null;
+    overdue: number;
+  };
+  production: {
+    total: number;
+    byStatus: CountByKey<ProductionStatus>[];
+  };
+  shipping: {
+    total: number;
+    byStatus: CountByKey<ShipmentStatus>[];
+  };
+  stock: {
+    total: number;
+    criticalCount: number;
+    emptyCount: number;
+    critical: CriticalStockRow[];
+  };
+  customers: {
+    receivable: number;
+    payable: number;
+    topDebtors: CustomerBalanceRow[];
+  };
+}

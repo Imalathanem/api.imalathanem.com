@@ -5,10 +5,7 @@ import {
 } from '@nestjs/common';
 import { Document, Filter, MongoServerError, ObjectId } from 'mongodb';
 import { randomBytes } from 'crypto';
-import {
-  ResolvedPagination,
-  resolvePagination,
-} from '../common/pagination/pagination';
+import { resolvePagination } from '../common/pagination/pagination';
 import {
   nextWorkOrderStatus,
   progressForStatus,
@@ -125,10 +122,6 @@ export class WorkOrdersService {
       .toArray();
 
     return { docs, total };
-  }
-
-  resolvePagination(filters: WorkOrderListFilters): ResolvedPagination {
-    return resolvePagination(filters);
   }
 
   async getStats(organizationId: ObjectId): Promise<WorkOrderStatsResponse> {
