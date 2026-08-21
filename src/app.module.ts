@@ -6,12 +6,14 @@ import { AuditInterceptor } from './audit/audit.interceptor';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { CustomersModule } from './customers/customers.module';
+import { FilesModule } from './files/files.module';
 import { DatabaseModule } from './database/database.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { ProductionModule } from './production/production.module';
 import { ReportsModule } from './reports/reports.module';
 import { ShippingModule } from './shipping/shipping.module';
 import { StockModule } from './stock/stock.module';
+import { StorageModule } from './storage/storage.module';
 import { UsersModule } from './users/users.module';
 import { WorkOrdersModule } from './work-orders/work-orders.module';
 
@@ -27,6 +29,7 @@ import { WorkOrdersModule } from './work-orders/work-orders.module';
       },
     ]),
     DatabaseModule,
+    StorageModule,
     AuditModule,
     OrganizationsModule,
     UsersModule,
@@ -37,6 +40,7 @@ import { WorkOrdersModule } from './work-orders/work-orders.module';
     ProductionModule,
     ShippingModule,
     ReportsModule,
+    FilesModule,
   ],
   providers: [
     {

@@ -174,5 +174,70 @@ Stok ve cari bakiye **anlık** durumdur; tarih aralığı bunlara uygulanmaz.
 | `work_orders` | `{organizationId, createdAt}`, `{organizationId, code}` (unique), `{organizationId, customerId}` |
 | `production_jobs` | `{organizationId, createdAt}`, `{organizationId, code}` (unique), `{organizationId, workOrderId}` |
 | `shipments` | `{organizationId, createdAt}`, `{organizationId, code}` (unique), `{organizationId, customerId}`, `{organizationId, workOrderId}` |
+| `audit_logs` | `{organizationId, at}`, `{organizationId, entity, entityId, at}` |
+| `files` | `{organizationId, ownerEntity, ownerId, createdAt}`, `{organizationId, key}` (unique) |
 
 Index'ler `src/database/database.service.ts` içindeki `ensureIndexes()` ile açılışta kurulur.
+
+## Denetim kaydı (`/audit`)
+
+| Metot | Yol | Roller |
+|---|---|---|
+| GET | `/audit` | `owner` |
+
+Filtreler: `entity`, `entityId`, `action`, `actorUserId`, `from`, `to` + sayfalama.
+
+Kayıt, `AuditInterceptor` tarafından **tek yerden** yazılır: `POST/PATCH/PUT/DELETE`
+isteklerinin tamamı, controller sınıfına göre bir varlığa eşlenerek kaydedilir.
+Okuma istekleri ve kimlik uçları kayda girmez. `password`, `refreshToken`,
+`accessToken`, `token` alanları gövdeden temizlenir.
+
+Kayıt yazımı başarısız olursa ana işlem bozulmaz — hata loglanır, istek devam eder.
+
+## Dosyalar (`/files`)
+
+Depolama Cloudflare R2 üzerindedir. Dosyalar **tarayıcıdan doğrudan** R2'ye yüklenir;
+API yalnızca imzalı bağlantı üretir ve yükleme sonrası kaydı doğrular.
+
+| Metot | Yol | Notlar |
+|---|---|---|
+| GET | `/files/status` | `{ configured: boolean }` — panel arayüzü buna bakar |
+| GET | `/files?ownerEntity=&ownerId=` | kayda bağlı dosyalar |
+| POST | `/files/upload-url` | 1. adım: imzalı PUT bağlantısı (5 dk) |
+| POST | `/files/confirm` | 2. adım: yükleme sonrası kayıt |
+| GET | `/files/:id/download-url` | imzalı GET bağlantısı (15 dk) |
+| DELETE | `/files/:id` | kayıt soft delete, R2 nesnesi gerçekten silinir |
+
+**Sınırlar:** JPEG, PNG, WEBP, HEIC, PDF; en fazla 15 MB.
+Boyut ve tür istemcinin beyanına göre değil, yükleme sonrası R2'deki nesneden
+(`HEAD`) okunarak doğrulanır.
+
+**Nesne anahtarı:** `{organizationId}/{ownerEntity}/{ownerId}/{uuid}-{dosya-adı}`
+Anahtar sunucuda üretilir. Onay adımında sahiplik anahtarın kendisinden doğrulanır,
+bu yüzden ayrıca "bekleyen yükleme" durumu tutulmaz. `{organizationId, key}` unique —
+aynı dosya iki kez kaydedilemez.
+
+### R2 kurulumu
+
+1. Cloudflare > R2 > bucket oluştur.
+2. **R2 > Manage API Tokens > Create API Token** → *Object Read & Write*.
+3. `.env` içine `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`.
+4. Bucket **CORS** ayarı (tarayıcı doğrudan PUT yaptığı için zorunlu):
+
+```json
+[
+  {
+    "AllowedOrigins": ["http://localhost:5173", "https://panel.imalathanem.com"],
+    "AllowedMethods": ["PUT", "GET"],
+    "AllowedHeaders": ["content-type"],
+    "MaxAgeSeconds": 3000
+  }
+]
+```
+
+5. Bucket'ı herkese açık yayınlıyorsan `R2_PUBLIC_BASE_URL` ver; vermezsen indirmeler
+imzalı bağlantıyla yapılır (önerilen).
+
+`R2_ENDPOINT` yalnızca yerel geliştirmede S3 uyumlu başka bir sunucuya (MinIO gibi)
+yönlendirmek içindir. R2 sanal-host stilini desteklemediği için istemci daima
+path-style kullanır.
