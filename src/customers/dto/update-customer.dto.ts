@@ -2,18 +2,23 @@ import {
   IsIn,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { Trim } from '../../common/transform/trim';
 import {
   CUSTOMER_TYPES,
   CustomerType,
+  TAX_NUMBER_PATTERN,
 } from '../../common/customer/customer.constants';
 
+/** Bos string gonderilmesi alani temizler; alan hic gonderilmezse degismez. */
 export class UpdateCustomerDto {
   @IsOptional()
+  @Trim()
   @IsString()
-  @MinLength(2, { message: 'Unvan en az 2 karakter olmalı' })
+  @MinLength(2, { message: 'Ad soyad / unvan en az 2 karakter olmalı' })
   @MaxLength(200)
   name?: string;
 
@@ -22,18 +27,33 @@ export class UpdateCustomerDto {
   type?: CustomerType;
 
   @IsOptional()
+  @Trim()
   @IsString()
-  @MinLength(10, { message: 'Telefon gerekli' })
   @MaxLength(30)
   phone?: string;
 
   @IsOptional()
+  @Trim()
   @IsString()
-  @MinLength(2, { message: 'Şehir gerekli' })
   @MaxLength(100)
   city?: string;
 
   @IsOptional()
+  @Trim()
+  @IsString()
+  @MaxLength(300)
+  address?: string;
+
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @Matches(TAX_NUMBER_PATTERN, {
+    message: 'VKN 10, TC kimlik numarası 11 haneli olmalı',
+  })
+  taxNumber?: string;
+
+  @IsOptional()
+  @Trim()
   @IsString()
   @MaxLength(2000)
   note?: string | null;

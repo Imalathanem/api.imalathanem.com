@@ -89,8 +89,10 @@ export class CustomersController {
       organizationId: new ObjectId(authUser.organizationId),
       name: dto.name,
       type: dto.type,
-      phone: dto.phone,
-      city: dto.city,
+      phone: dto.phone ?? '',
+      city: dto.city ?? '',
+      address: dto.address ?? '',
+      taxNumber: dto.taxNumber ?? '',
       note: dto.note ?? null,
     });
 
@@ -112,6 +114,8 @@ export class CustomersController {
         type: dto.type,
         phone: dto.phone,
         city: dto.city,
+        address: dto.address,
+        taxNumber: dto.taxNumber,
         note: dto.note,
       },
     );

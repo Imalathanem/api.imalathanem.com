@@ -7,7 +7,13 @@ export const WORK_ORDER_STATUSES = [
 
 export type WorkOrderStatus = (typeof WORK_ORDER_STATUSES)[number];
 
-export const WORK_ORDER_UNITS = ['adet', 'kg', 'metre', 'takim'] as const;
+export const WORK_ORDER_UNITS = [
+  'adet',
+  'kg',
+  'metre',
+  'metrekare',
+  'takim',
+] as const;
 
 export type WorkOrderUnit = (typeof WORK_ORDER_UNITS)[number];
 
@@ -51,3 +57,36 @@ export function progressForStatus(
   };
   return progressByStatus[status];
 }
+
+/**
+ * Teklif akisi: bir is emrine birden fazla teklif girilir, biri onaylanir.
+ * Gonderim/taslak gibi ara durum yok — onaylanan teklif isin fiyatidir.
+ */
+export const QUOTE_STATUSES = ['beklemede', 'onaylandi', 'reddedildi'] as const;
+
+export type QuoteStatus = (typeof QUOTE_STATUSES)[number];
+
+export const QUOTE_STATUS_LABELS: Record<QuoteStatus, string> = {
+  beklemede: 'Beklemede',
+  onaylandi: 'Onaylandı',
+  reddedildi: 'Reddedildi',
+};
+
+/**
+ * Teklif tutari kurus dahil yazilir. Cari bakiyesindeki gibi yuvarlamak
+ * teklifte yaniltici olur: 18.750,50 TL'yi 18.751 TL gostermek fiyati degistirir.
+ */
+export function formatQuoteAmountTr(value: number): string {
+  return new Intl.NumberFormat('tr-TR', {
+    style: 'currency',
+    currency: 'TRY',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
+export const QUOTE_DECISION_LABELS: Record<QuoteStatus, string> = {
+  beklemede: 'beklemeye alındı',
+  onaylandi: 'onaylandı',
+  reddedildi: 'reddedildi',
+};

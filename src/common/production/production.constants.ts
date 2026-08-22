@@ -7,7 +7,13 @@ export const PRODUCTION_STATUSES = [
 
 export type ProductionStatus = (typeof PRODUCTION_STATUSES)[number];
 
-export const PRODUCTION_UNITS = ['adet', 'kg', 'metre', 'takim'] as const;
+export const PRODUCTION_UNITS = [
+  'adet',
+  'kg',
+  'metre',
+  'metrekare',
+  'takim',
+] as const;
 
 export type ProductionUnit = (typeof PRODUCTION_UNITS)[number];
 

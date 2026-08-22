@@ -27,6 +27,11 @@ export class UpdateWorkOrderDto {
   @MaxLength(200)
   customerName?: string;
 
+  /** Stok karti degistirilebilir; birim yeni urunun birimleri arasinda olmali. */
+  @IsOptional()
+  @IsMongoId({ message: 'Geçersiz ürün' })
+  productId?: string;
+
   @IsOptional()
   @IsString()
   @MinLength(2, { message: 'Ürün adı en az 2 karakter olmalı' })

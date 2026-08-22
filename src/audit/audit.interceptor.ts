@@ -47,6 +47,7 @@ const ACTION_LABELS: Record<AuditAction, string> = {
   transaction: 'hareketi eklendi',
   note: 'notu eklendi',
   upload: 'yüklendi',
+  quote: 'teklifi işlendi',
 };
 
 interface MutationRequest {
@@ -99,12 +100,16 @@ export class AuditInterceptor implements NestInterceptor {
       if (path.endsWith('/transactions')) return 'transaction';
       if (path.endsWith('/movements')) return 'movement';
       if (path.endsWith('/notes')) return 'note';
+      if (path.endsWith('/quotes')) return 'quote';
       if (path.endsWith('/confirm')) return 'upload';
       return 'create';
     }
 
     if (method === 'PATCH' || method === 'PUT') {
-      return path.endsWith('/status') ? 'status' : 'update';
+      if (path.endsWith('/status')) return 'status';
+      // .../quotes/:quoteId — teklif karari genel guncelleme sayilmasin.
+      if (path.includes('/quotes/')) return 'quote';
+      return 'update';
     }
 
     return null;

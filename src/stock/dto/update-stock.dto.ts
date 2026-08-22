@@ -1,5 +1,8 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayNotEmpty,
+  ArrayUnique,
+  IsArray,
   IsIn,
   IsNumber,
   IsOptional,
@@ -26,6 +29,13 @@ export class UpdateStockDto {
   @IsOptional()
   @IsIn(STOCK_UNITS, { message: 'Geçersiz birim' })
   unit?: StockUnit;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayNotEmpty({ message: 'En az bir birim seçin' })
+  @ArrayUnique()
+  @IsIn(STOCK_UNITS, { each: true, message: 'Geçersiz birim' })
+  units?: StockUnit[];
 
   @IsOptional()
   @Type(() => Number)

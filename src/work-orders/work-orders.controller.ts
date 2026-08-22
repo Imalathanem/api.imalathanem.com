@@ -21,9 +21,15 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { AuthenticatedUser } from '../auth/types/auth.types';
 import { CustomersService } from '../customers/customers.service';
 import { CustomerDocument } from '../customers/types/customer.types';
+import { StockService } from '../stock/stock.service';
+import { StockDocument } from '../stock/types/stock.types';
+import { STOCK_UNIT_LABELS } from '../common/stock/stock.constants';
+import { WorkOrderUnit } from '../common/work-order/work-order.constants';
 import { UsersService } from '../users/users.service';
 import { paginate, resolvePagination } from '../common/pagination/pagination';
 import { AddNoteDto } from './dto/add-note.dto';
+import { CreateQuoteDto } from './dto/create-quote.dto';
+import { DecideQuoteDto } from './dto/decide-quote.dto';
 import { CreateWorkOrderDto } from './dto/create-work-order.dto';
 import { ListWorkOrdersDto } from './dto/list-work-orders.dto';
 import { UpdateWorkOrderStatusDto } from './dto/update-work-order-status.dto';
@@ -37,6 +43,7 @@ export class WorkOrdersController {
     private readonly workOrdersService: WorkOrdersService,
     private readonly usersService: UsersService,
     private readonly customersService: CustomersService,
+    private readonly stockService: StockService,
   ) {}
 
   @Get()
@@ -100,11 +107,23 @@ export class WorkOrdersController {
       throw new BadRequestException('Müşteri seçin veya müşteri adı girin');
     }
 
+    const product = await this.resolveProduct(organizationId, dto.productId);
+    const productName = product?.name ?? dto.productName?.trim();
+
+    if (!productName) {
+      throw new BadRequestException('Ürün seçin veya ürün adı girin');
+    }
+
+    if (product) {
+      this.assertUnitAllowed(dto.unit, product);
+    }
+
     const doc = await this.workOrdersService.create({
       organizationId,
       customerId: customer?._id ?? null,
       customerName,
-      productName: dto.productName,
+      productId: product?._id ?? null,
+      productName,
       quantity: dto.quantity,
       unit: dto.unit,
       dueDate: new Date(dto.dueDate),
@@ -124,15 +143,32 @@ export class WorkOrdersController {
     @Body() dto: UpdateWorkOrderDto,
   ) {
     const organizationId = new ObjectId(authUser.organizationId);
+    const workOrderId = this.toObjectId(id);
     const customer = await this.resolveCustomer(organizationId, dto.customerId);
+
+    // Birim ile urun birbirine bagli: ikisinden yalnizca biri gonderilse bile
+    // gecerlilik, kayittaki guncel diger degerle birlikte kontrol edilmeli.
+    const current = await this.workOrdersService.findById(
+      organizationId,
+      workOrderId,
+    );
+    const productId = dto.productId ?? current.productId?.toHexString();
+    const product = await this.resolveProduct(organizationId, productId);
+
+    if (product) {
+      this.assertUnitAllowed(dto.unit ?? current.unit, product);
+    }
 
     const doc = await this.workOrdersService.update(
       organizationId,
-      this.toObjectId(id),
+      workOrderId,
       {
         customerId: customer?._id,
         customerName: customer?.name ?? dto.customerName,
-        productName: dto.productName,
+        productId: dto.productId ? product?._id : undefined,
+        productName: dto.productId
+          ? (product?.name ?? dto.productName)
+          : dto.productName,
         quantity: dto.quantity,
         unit: dto.unit,
         dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
@@ -170,6 +206,52 @@ export class WorkOrdersController {
       new ObjectId(authUser.organizationId),
       this.toObjectId(id),
       dto.message,
+      actorName,
+    );
+
+    return this.workOrdersService.toResponse(doc);
+  }
+
+  /** Teklif girisi ve karari teklif rolunun isi; usta/sofor fiyat gormez. */
+  @Post(':id/quotes')
+  @Roles('owner', 'teklif')
+  async addQuote(
+    @CurrentUser() authUser: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: CreateQuoteDto,
+  ) {
+    const actorName = await this.resolveActorName(authUser.userId);
+
+    const doc = await this.workOrdersService.addQuote(
+      new ObjectId(authUser.organizationId),
+      this.toObjectId(id),
+      {
+        title: dto.title ?? '',
+        amount: dto.amount,
+        validUntil: dto.validUntil ? new Date(dto.validUntil) : null,
+        note: dto.note ?? null,
+        actorName,
+      },
+    );
+
+    return this.workOrdersService.toResponse(doc);
+  }
+
+  @Patch(':id/quotes/:quoteId')
+  @Roles('owner', 'teklif')
+  async decideQuote(
+    @CurrentUser() authUser: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('quoteId') quoteId: string,
+    @Body() dto: DecideQuoteDto,
+  ) {
+    const actorName = await this.resolveActorName(authUser.userId);
+
+    const doc = await this.workOrdersService.decideQuote(
+      new ObjectId(authUser.organizationId),
+      this.toObjectId(id),
+      quoteId,
+      dto.status,
       actorName,
     );
 
@@ -216,6 +298,33 @@ export class WorkOrdersController {
     }
 
     return customer;
+  }
+
+  /** productId verilmisse stok kartini getirir; yoksa null. */
+  private async resolveProduct(
+    organizationId: ObjectId,
+    productId: string | undefined,
+  ): Promise<StockDocument | null> {
+    if (!productId) {
+      return null;
+    }
+
+    return this.stockService.findById(organizationId, new ObjectId(productId));
+  }
+
+  /**
+   * Is emri birimi, stok kartinda tanimli birimlerden biri olmali.
+   * Eski kartlarda units alani yok — tek birim varsayilir.
+   */
+  private assertUnitAllowed(unit: WorkOrderUnit, product: StockDocument): void {
+    const units = product.units?.length ? product.units : [product.unit];
+
+    if (!units.includes(unit)) {
+      const allowed = units.map((item) => STOCK_UNIT_LABELS[item]).join(', ');
+      throw new BadRequestException(
+        `${product.name} için geçerli birimler: ${allowed}`,
+      );
+    }
   }
 
   private toObjectId(id: string): ObjectId {

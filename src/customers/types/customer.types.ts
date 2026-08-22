@@ -24,6 +24,10 @@ export interface CustomerDocument {
   type: CustomerType;
   phone: string;
   city: string;
+  /** Acik adres. Eski kayitlarda alan hic yazilmamis olabilir. */
+  address: string;
+  /** VKN (10 hane) veya TC kimlik (11 hane). Bos birakilabilir. */
+  taxNumber: string;
   balance: number;
   note: string | null;
   transactions: CustomerTransactionDocument[];
@@ -48,6 +52,8 @@ export interface CustomerResponse {
   type: CustomerType;
   phone: string;
   city: string;
+  address: string;
+  taxNumber: string;
   balance: number;
   createdAt: string;
   updatedAt: string;
@@ -75,6 +81,8 @@ export interface CreateCustomerInput {
   type: CustomerType;
   phone: string;
   city: string;
+  address: string;
+  taxNumber: string;
   note: string | null;
 }
 
@@ -83,6 +91,8 @@ export interface UpdateCustomerInput {
   type?: CustomerType;
   phone?: string;
   city?: string;
+  address?: string;
+  taxNumber?: string;
   note?: string | null;
 }
 

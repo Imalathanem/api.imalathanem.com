@@ -10,6 +10,7 @@ export const AUDIT_ACTIONS = [
   'transaction',
   'note',
   'upload',
+  'quote',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

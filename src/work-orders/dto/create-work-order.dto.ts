@@ -27,10 +27,17 @@ export class CreateWorkOrderDto {
   @MaxLength(200)
   customerName?: string;
 
+  /** Stok kartindan secilen urun. Verilirse ad karttan alinir. */
+  @IsOptional()
+  @IsMongoId({ message: 'Geçersiz ürün' })
+  productId?: string;
+
+  /** productId verilmediginde zorunlu: serbest metin urun adi. */
+  @IsOptional()
   @IsString()
   @IsNotEmpty({ message: 'Ürün adı zorunludur' })
   @MaxLength(200)
-  productName!: string;
+  productName?: string;
 
   @Type(() => Number)
   @IsNumber({}, { message: 'Miktar sayı olmalıdır' })

@@ -66,6 +66,7 @@ export class CustomersService {
         { name: regex },
         { city: regex },
         { phone: regex },
+        { taxNumber: regex },
       ];
     }
 
@@ -132,8 +133,10 @@ export class CustomersService {
         code: await this.nextCode(input.organizationId),
         name: input.name.trim(),
         type: input.type,
-        phone: input.phone.trim(),
-        city: input.city.trim(),
+        phone: input.phone,
+        city: input.city,
+        address: input.address,
+        taxNumber: input.taxNumber,
         balance: 0,
         note: input.note?.trim() || null,
         transactions: [],
@@ -175,10 +178,16 @@ export class CustomersService {
       changes.type = input.type;
     }
     if (input.phone !== undefined) {
-      changes.phone = input.phone.trim();
+      changes.phone = input.phone;
     }
     if (input.city !== undefined) {
-      changes.city = input.city.trim();
+      changes.city = input.city;
+    }
+    if (input.address !== undefined) {
+      changes.address = input.address;
+    }
+    if (input.taxNumber !== undefined) {
+      changes.taxNumber = input.taxNumber;
     }
     if (input.note !== undefined) {
       changes.note = input.note?.trim() || null;
@@ -260,8 +269,11 @@ export class CustomersService {
       code: doc.code,
       name: doc.name,
       type: doc.type,
-      phone: doc.phone,
-      city: doc.city,
+      phone: doc.phone ?? '',
+      city: doc.city ?? '',
+      // Alanlar sonradan eklendi: eski kayitlarda yok, migration yerine varsayilan.
+      address: doc.address ?? '',
+      taxNumber: doc.taxNumber ?? '',
       balance: doc.balance,
       createdAt: doc.createdAt.toISOString(),
       updatedAt: doc.updatedAt.toISOString(),

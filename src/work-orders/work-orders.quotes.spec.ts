@@ -1,0 +1,185 @@
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import { Db, MongoClient, ObjectId } from 'mongodb';
+import { DatabaseService } from '../database/database.service';
+import { WORK_ORDERS_COLLECTION } from './documents/work-order.document';
+import { WorkOrdersService } from './work-orders.service';
+import { WorkOrderDocument } from './types/work-order.types';
+
+/**
+ * Teklif onayi tek bir aggregation pipeline icinde yapiliyor. Bu testler o
+ * pipeline'i gercek bir MongoDB'ye karsi calistirir — "ayni anda iki onayli
+ * teklif" ve "approvedQuoteId dizi ile celisiyor" durumlarinin olusamayacagini
+ * elle degil, calistirarak dogrular.
+ */
+describe('WorkOrdersService teklifler', () => {
+  jest.setTimeout(120_000);
+
+  let mongo: MongoMemoryServer;
+  let client: MongoClient;
+  let db: Db;
+  let service: WorkOrdersService;
+
+  const organizationId = new ObjectId();
+  let workOrderId: ObjectId;
+
+  beforeAll(async () => {
+    mongo = await MongoMemoryServer.create();
+    client = await MongoClient.connect(mongo.getUri());
+    db = client.db('test');
+
+    service = new WorkOrdersService({
+      getCatalogDb: () => db,
+    } as unknown as DatabaseService);
+  });
+
+  afterAll(async () => {
+    await client?.close();
+    await mongo?.stop();
+  });
+
+  beforeEach(async () => {
+    await db.collection(WORK_ORDERS_COLLECTION).deleteMany({});
+
+    workOrderId = new ObjectId();
+    const now = new Date();
+    const doc: WorkOrderDocument = {
+      _id: workOrderId,
+      organizationId,
+      code: 'İE-2026-0001',
+      customerId: null,
+      customerName: 'Test Mobilya',
+      productId: null,
+      productName: 'MDF Panel',
+      quantity: 10,
+      unit: 'metrekare',
+      status: 'bekliyor',
+      progress: 0,
+      dueDate: now,
+      assigneeName: null,
+      note: null,
+      quotes: [],
+      approvedQuoteId: null,
+      approvedAmount: null,
+      activity: [],
+      deletedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await db
+      .collection<WorkOrderDocument>(WORK_ORDERS_COLLECTION)
+      .insertOne(doc);
+  });
+
+  const addQuote = (amount: number, title = '') =>
+    service.addQuote(organizationId, workOrderId, {
+      title,
+      amount,
+      validUntil: null,
+      note: null,
+      actorName: 'Burak',
+    });
+
+  it('teklif numaralarini sirayla uretir', async () => {
+    await addQuote(1000);
+    await addQuote(1200);
+    const doc = await addQuote(900);
+
+    expect(doc.quotes.map((quote) => quote.no)).toEqual([1, 2, 3]);
+    expect(doc.quotes.every((quote) => quote.status === 'beklemede')).toBe(
+      true,
+    );
+    expect(doc.approvedQuoteId).toBeNull();
+  });
+
+  it('onaylanan teklifi ozet alanlara yansitir', async () => {
+    await addQuote(1000);
+    const withQuotes = await addQuote(1200);
+    const first = withQuotes.quotes[0]!;
+
+    const decided = await service.decideQuote(
+      organizationId,
+      workOrderId,
+      first.id,
+      'onaylandi',
+      'Burak',
+    );
+
+    expect(decided.approvedQuoteId).toBe(first.id);
+    expect(decided.approvedAmount).toBe(1000);
+    expect(decided.quotes[0]?.status).toBe('onaylandi');
+    expect(decided.quotes[0]?.decidedBy).toBe('Burak');
+  });
+
+  it('ikinci teklif onaylaninca oncekini beklemeye alir', async () => {
+    await addQuote(1000);
+    const withQuotes = await addQuote(1200);
+    const [first, second] = withQuotes.quotes;
+
+    await service.decideQuote(
+      organizationId,
+      workOrderId,
+      first!.id,
+      'onaylandi',
+      'Burak',
+    );
+    const decided = await service.decideQuote(
+      organizationId,
+      workOrderId,
+      second!.id,
+      'onaylandi',
+      'Burak',
+    );
+
+    // Ayni anda tek onayli teklif olabilir; eskisi reddedilmis sayilmaz.
+    expect(
+      decided.quotes.filter((quote) => quote.status === 'onaylandi'),
+    ).toHaveLength(1);
+    expect(decided.quotes[0]?.status).toBe('beklemede');
+    expect(decided.quotes[0]?.decidedBy).toBeNull();
+    expect(decided.approvedQuoteId).toBe(second!.id);
+    expect(decided.approvedAmount).toBe(1200);
+  });
+
+  it('onayli teklif reddedilince ozet alanlar bosalir', async () => {
+    const withQuote = await addQuote(1000);
+    const quote = withQuote.quotes[0]!;
+
+    await service.decideQuote(
+      organizationId,
+      workOrderId,
+      quote.id,
+      'onaylandi',
+      'Burak',
+    );
+    const decided = await service.decideQuote(
+      organizationId,
+      workOrderId,
+      quote.id,
+      'reddedildi',
+      'Burak',
+    );
+
+    expect(decided.approvedQuoteId).toBeNull();
+    expect(decided.approvedAmount).toBeNull();
+  });
+
+  it('teklif hareketi is emri akisina dusulur', async () => {
+    const doc = await addQuote(1500, 'Revize');
+
+    expect(doc.activity[0]?.type).toBe('quote');
+    expect(doc.activity[0]?.message).toContain('Teklif #1');
+  });
+
+  it('baska organizasyonun is emrine teklif eklenemez', async () => {
+    await expect(
+      service.addQuote(new ObjectId(), workOrderId, {
+        title: '',
+        amount: 100,
+        validUntil: null,
+        note: null,
+        actorName: 'Baskasi',
+      }),
+    ).rejects.toThrow('İş emri bulunamadı');
+  });
+});

@@ -1,12 +1,42 @@
 import { ObjectId } from 'mongodb';
 import { PaginationInput } from '../../common/pagination/pagination';
 import {
+  QuoteStatus,
   WorkOrderSort,
   WorkOrderStatus,
   WorkOrderUnit,
 } from '../../common/work-order/work-order.constants';
 
-export type WorkOrderActivityType = 'created' | 'status' | 'note';
+export type WorkOrderActivityType = 'created' | 'status' | 'note' | 'quote';
+
+export interface WorkOrderQuoteDocument {
+  id: string;
+  /** Is emri icinde sirali teklif numarasi; ekleme sirasinda atomik uretilir. */
+  no: number;
+  title: string;
+  amount: number;
+  validUntil: Date | null;
+  note: string | null;
+  status: QuoteStatus;
+  createdAt: Date;
+  createdBy: string;
+  decidedAt: Date | null;
+  decidedBy: string | null;
+}
+
+export interface WorkOrderQuoteResponse {
+  id: string;
+  no: number;
+  title: string;
+  amount: number;
+  validUntil: string | null;
+  note: string | null;
+  status: QuoteStatus;
+  createdAt: string;
+  createdBy: string;
+  decidedAt: string | null;
+  decidedBy: string | null;
+}
 
 export interface WorkOrderActivityDocument {
   id: string;
@@ -23,6 +53,8 @@ export interface WorkOrderDocument {
   /** Cari karta referans. Eski kayitlarda null olabilir. */
   customerId: ObjectId | null;
   customerName: string;
+  /** Stok kartina referans. Serbest metinle acilan eski kayitlarda null. */
+  productId: ObjectId | null;
   productName: string;
   quantity: number;
   unit: WorkOrderUnit;
@@ -31,6 +63,14 @@ export interface WorkOrderDocument {
   dueDate: Date;
   assigneeName: string | null;
   note: string | null;
+  quotes: WorkOrderQuoteDocument[];
+  /**
+   * Onayli teklifin id'si ve tutari. Ikisi de quotes dizisinden turetilir —
+   * guncelleme tek bir aggregation pipeline icinde yapildigi icin dizi ile
+   * bu alanlar hicbir zaman celiskiye dusemez.
+   */
+  approvedQuoteId: string | null;
+  approvedAmount: number | null;
   activity: WorkOrderActivityDocument[];
   deletedAt: Date | null;
   createdAt: Date;
@@ -50,6 +90,7 @@ export interface WorkOrderResponse {
   code: string;
   customerId: string | null;
   customerName: string;
+  productId: string | null;
   productName: string;
   quantity: number;
   unit: WorkOrderUnit;
@@ -60,7 +101,18 @@ export interface WorkOrderResponse {
   updatedAt: string;
   assigneeName: string | null;
   note: string | null;
+  quotes: WorkOrderQuoteResponse[];
+  approvedQuoteId: string | null;
+  approvedAmount: number | null;
   activity: WorkOrderActivityResponse[];
+}
+
+export interface AddQuoteInput {
+  title: string;
+  amount: number;
+  validUntil: Date | null;
+  note: string | null;
+  actorName: string;
 }
 
 export interface WorkOrderStatsResponse {
@@ -81,6 +133,7 @@ export interface WorkOrderListFilters extends PaginationInput {
 export interface UpdateWorkOrderInput {
   customerId?: ObjectId | null;
   customerName?: string;
+  productId?: ObjectId | null;
   productName?: string;
   quantity?: number;
   unit?: WorkOrderUnit;
@@ -93,6 +146,7 @@ export interface CreateWorkOrderInput {
   organizationId: ObjectId;
   customerId: ObjectId | null;
   customerName: string;
+  productId: ObjectId | null;
   productName: string;
   quantity: number;
   unit: WorkOrderUnit;

@@ -10,6 +10,13 @@ export const TRANSACTION_TYPES = ['tahsilat', 'odeme', 'fatura'] as const;
 
 export type TransactionType = (typeof TRANSACTION_TYPES)[number];
 
+/**
+ * VKN 10, TC kimlik 11 hane. Alan zorunlu olmadigi icin bos deger de gecerli.
+ * Checksum dogrulamasi bilerek yapilmiyor: gecerli ama alisilmadik numaralari
+ * reddetmek kayit girisini engeller.
+ */
+export const TAX_NUMBER_PATTERN = /^(|\d{10}|\d{11})$/;
+
 export const CUSTOMER_SORTS = ['ad', 'bakiye', 'yeni'] as const;
 
 export type CustomerSort = (typeof CUSTOMER_SORTS)[number];

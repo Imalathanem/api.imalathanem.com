@@ -10,6 +10,7 @@ import {
   formatQuantityTr,
   STOCK_MOVEMENT_LABELS,
   STOCK_UNIT_LABELS,
+  StockUnit,
 } from '../common/stock/stock.constants';
 import { resolvePagination } from '../common/pagination/pagination';
 import { DatabaseService } from '../database/database.service';
@@ -121,6 +122,8 @@ export class StockService {
   }
 
   async create(input: CreateStockInput): Promise<StockDocument> {
+    this.assertUnitAllowed(input.unit, input.units);
+
     const now = new Date();
 
     for (let attempt = 0; attempt < CODE_RETRY_LIMIT; attempt += 1) {
@@ -132,6 +135,7 @@ export class StockService {
         sku: input.sku.trim(),
         quantity: input.quantity,
         unit: input.unit,
+        units: input.units,
         minLevel: input.minLevel,
         location: input.location.trim(),
         note: input.note?.trim() || null,
@@ -182,14 +186,25 @@ export class StockService {
   ): Promise<StockDocument> {
     const changes: Partial<StockDocument> = { updatedAt: new Date() };
 
+    // Birim alanlari birbirine bagli: biri degisiyorsa ikisi de kayittaki
+    // guncel degerle birlikte dogrulanmali. Tek alan gonderilen istekte de
+    // "takip birimi listede yok" durumu olusmasin diye once mevcut kayit okunur.
+    if (input.unit !== undefined || input.units !== undefined) {
+      const current = await this.findById(organizationId, id);
+      const units =
+        input.units ?? (current.units?.length ? current.units : [current.unit]);
+      const unit = input.unit ?? current.unit;
+
+      this.assertUnitAllowed(unit, units);
+      changes.unit = unit;
+      changes.units = units;
+    }
+
     if (input.name !== undefined) {
       changes.name = input.name.trim();
     }
     if (input.sku !== undefined) {
       changes.sku = input.sku.trim();
-    }
-    if (input.unit !== undefined) {
-      changes.unit = input.unit;
     }
     if (input.minLevel !== undefined) {
       changes.minLevel = input.minLevel;
@@ -301,8 +316,10 @@ export class StockService {
       sku: doc.sku,
       quantity: doc.quantity,
       unit: doc.unit,
+      // Alan sonradan eklendi: eski kartlarda tek birim vardi.
+      units: doc.units?.length ? doc.units : [doc.unit],
       minLevel: doc.minLevel,
-      location: doc.location,
+      location: doc.location ?? '',
       createdAt: doc.createdAt.toISOString(),
       updatedAt: doc.updatedAt.toISOString(),
       note: doc.note,
@@ -315,6 +332,15 @@ export class StockService {
         message: item.message,
       })),
     };
+  }
+
+  /** Stok takip birimi, urunun secilebilir birimleri arasinda olmak zorunda. */
+  private assertUnitAllowed(unit: StockUnit, units: StockUnit[]): void {
+    if (!units.includes(unit)) {
+      throw new BadRequestException(
+        `Stok takip birimi (${STOCK_UNIT_LABELS[unit]}) seçilen birimler arasında olmalı`,
+      );
+    }
   }
 
   private async nextCode(organizationId: ObjectId): Promise<string> {

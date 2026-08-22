@@ -35,6 +35,7 @@ vardır; eşzamanlı yazmada çakışan istek yeniden dener.
 | `POST/PATCH /work-orders` | `owner`, `teklif` |
 | `PATCH /work-orders/:id/status` | `owner`, `usta`, `sofor` |
 | `POST /work-orders/:id/notes` | oturum açmış herkes |
+| `POST /work-orders/:id/quotes`, `PATCH /work-orders/:id/quotes/:quoteId` | `owner`, `teklif` |
 | `POST/PATCH /stock`, `POST /stock/:id/movements` | `owner`, `usta` |
 | `POST/PATCH /production`, `PATCH /production/:id/status` | `owner`, `usta` |
 | `POST/PATCH /shipping`, `PATCH /shipping/:id/status` | `owner`, `sofor` |
@@ -67,6 +68,12 @@ Müşteri ve tedarikçi aynı koleksiyonda; `type: 'musteri' | 'tedarikci'`.
 | DELETE | `/customers/:id` | soft delete |
 | POST | `/customers/:id/transactions` | `type: tahsilat\|odeme\|fatura` |
 
+Zorunlu tek alan `name` (ad soyad ya da unvan). `phone`, `city`, `address` ve
+`taxNumber` boş bırakılabilir; boş string gönderilmesi alanı temizler.
+`taxNumber` girilirse 10 hane (VKN) veya 11 hane (TC kimlik) olmalı — checksum
+doğrulaması bilerek yapılmıyor. Bu alanlar sonradan eklendi, eski kayıtlarda
+yok; yanıtta `''` olarak döner, migration gerekmedi.
+
 Bakiye `$inc` ile atomik güncellenir. İşaret kuralı: fatura ve ödeme `+`, tahsilat `−`.
 Pozitif bakiye = alacak. `tone` saklanmaz, bakiyeden türetilir.
 
@@ -77,18 +84,43 @@ Pozitif bakiye = alacak. `tone` saklanmaz, bakiyeden türetilir.
 | GET | `/work-orders` | `search`, `status`, `customerId`, `sort`, `page`, `pageSize` |
 | GET | `/work-orders/stats` | |
 | GET | `/work-orders/:id` | |
-| POST | `/work-orders` | `customerId` **veya** `customerName` zorunlu |
+| POST | `/work-orders` | `customerId` **veya** `customerName`, `productId` **veya** `productName` zorunlu |
 | PATCH | `/work-orders/:id` | |
 | DELETE | `/work-orders/:id` | soft delete |
 | POST | `/work-orders/:id/notes` | `activity`'ye `note` kaydı düşer |
+| POST | `/work-orders/:id/quotes` | `amount` zorunlu; `title`, `validUntil`, `note` opsiyonel |
+| PATCH | `/work-orders/:id/quotes/:quoteId` | `status: beklemede \| onaylandi \| reddedildi` |
 | PATCH | `/work-orders/:id/status` | yalnızca bir sonraki duruma |
 
 `customerId` verilirse müşteri doğrulanır ve unvan cari karttan alınır; `customerName`
 denormalize saklanır, böylece liste sorgusu join gerektirmez. Eski kayıtlarda `customerId`
 `null`'dır — bu yüzden migration gerekmedi.
 
+`productId` verilirse stok kartı doğrulanır, ürün adı karttan alınır ve **birim,
+kartta tanımlı `units` listesinden biri olmak zorundadır** — değilse `400` geçerli
+birimleri listeleyerek döner. Ürün de müşteri gibi denormalize saklanır
+(`productName`); eski kayıtlarda `productId` `null`.
+
 Durum akışı: `bekliyor → uretimde → sevkiyatta → tamamlandi`. Atlamalı geçiş `400` döner.
 `sort=durum` sıralaması sunucuda `$indexOfArray` ile yapılır, böylece sayfalama bozulmaz.
+
+### Teklifler
+
+Teklifler iş emri dokümanının içinde gömülü `quotes[]` dizisinde durur (`activity[]`
+ile aynı desen). Bir iş emrine birden fazla teklif girilir, **aynı anda yalnızca biri
+onaylı** olabilir; iş onaylanan teklifle yürür.
+
+`approvedQuoteId` ve `approvedAmount` özet alanları `quotes[]` dizisinden türetilir.
+Ekleme ve karar tek bir aggregation pipeline içinde yapılır:
+
+- teklif numarası (`no`) `$size` ile pipeline içinde üretilir — eşzamanlı iki ekleme
+  aynı numarayı almaz,
+- onaylama sırasında önceki onaylı teklif **beklemeye** döner (reddedilmiş sayılmaz)
+  ve özet alanlar dizinin son halinden yeniden hesaplanır — dizi ile özet alanlar
+  çelişemez.
+
+Kullanıcıdan gelen metinler pipeline içinde `$literal` ile sarılır; aksi halde `$` ile
+başlayan bir metin alan yolu olarak yorumlanır.
 
 ## Stok (`/stock`)
 
@@ -101,6 +133,14 @@ Durum akışı: `bekliyor → uretimde → sevkiyatta → tamamlandi`. Atlamalı
 | PATCH | `/stock/:id` | miktar burada değişmez |
 | DELETE | `/stock/:id` | soft delete |
 | POST | `/stock/:id/movements` | `type: giris \| cikis` |
+
+Bir ürün birden fazla birimde sipariş edilebilir: `units[]` iş emrinde seçilebilecek
+birimleri, `unit` ise stok takip birimini tutar (`quantity` her zaman `unit`
+cinsindendir). `unit` her zaman `units` içinde olmak zorunda — güncellemede alanlardan
+yalnızca biri gönderilse bile kural kayıttaki güncel diğer değerle birlikte doğrulanır.
+Birimler arasında **miktar dönüşümü yapılmaz**; metre ile m² arasındaki ilişki ürüne
+özgüdür ve sistem bunu bilmez. Eski kartlarda `units` yok, okunurken `[unit]` varsayılır.
+`location` zorunlu değil.
 
 Miktar yalnızca hareket kaydıyla değişir. Çıkışta yeterlilik kontrolü
 `findOneAndUpdate` filtresinin içindedir (`quantity: { $gte: n }`), oku-sonra-yaz değil —

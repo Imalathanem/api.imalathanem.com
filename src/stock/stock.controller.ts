@@ -90,8 +90,9 @@ export class StockController {
       sku: dto.sku,
       quantity: dto.quantity,
       unit: dto.unit,
+      units: dto.units,
       minLevel: dto.minLevel,
-      location: dto.location,
+      location: dto.location ?? '',
       note: dto.note ?? null,
       actorName,
     });
@@ -113,6 +114,7 @@ export class StockController {
         name: dto.name,
         sku: dto.sku,
         unit: dto.unit,
+        units: dto.units,
         minLevel: dto.minLevel,
         location: dto.location,
         note: dto.note,

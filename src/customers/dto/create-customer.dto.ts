@@ -3,35 +3,61 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { Trim } from '../../common/transform/trim';
 import {
   CUSTOMER_TYPES,
   CustomerType,
+  TAX_NUMBER_PATTERN,
 } from '../../common/customer/customer.constants';
 
+/**
+ * Zorunlu tek alan unvan/ad. Telefon, sehir, adres ve VKN/TC bos birakilabilir —
+ * saha kaydini yavaslatmamak icin bilgi sonradan tamamlanabilir.
+ */
 export class CreateCustomerDto {
+  @Trim()
   @IsString()
-  @IsNotEmpty({ message: 'Unvan zorunludur' })
-  @MinLength(2, { message: 'Unvan en az 2 karakter olmalı' })
+  @IsNotEmpty({ message: 'Ad soyad / unvan zorunludur' })
+  @MinLength(2, { message: 'Ad soyad / unvan en az 2 karakter olmalı' })
   @MaxLength(200)
   name!: string;
 
   @IsIn(CUSTOMER_TYPES, { message: 'Geçersiz cari tipi' })
   type!: CustomerType;
 
+  @IsOptional()
+  @Trim()
   @IsString()
-  @MinLength(10, { message: 'Telefon gerekli' })
   @MaxLength(30)
-  phone!: string;
-
-  @IsString()
-  @MinLength(2, { message: 'Şehir gerekli' })
-  @MaxLength(100)
-  city!: string;
+  phone?: string;
 
   @IsOptional()
+  @Trim()
+  @IsString()
+  @MaxLength(100)
+  city?: string;
+
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @MaxLength(300)
+  address?: string;
+
+  // Bos deger de gecerli: alan zorunlu degil, girilirse 10 (VKN) ya da 11 (TC) hane.
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @Matches(TAX_NUMBER_PATTERN, {
+    message: 'VKN 10, TC kimlik numarası 11 haneli olmalı',
+  })
+  taxNumber?: string;
+
+  @IsOptional()
+  @Trim()
   @IsString()
   @MaxLength(2000)
   note?: string | null;

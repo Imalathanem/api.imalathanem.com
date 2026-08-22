@@ -1,5 +1,8 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayNotEmpty,
+  ArrayUnique,
+  IsArray,
   IsIn,
   IsNotEmpty,
   IsNumber,
@@ -28,8 +31,16 @@ export class CreateStockDto {
   @Min(0, { message: 'Miktar negatif olamaz' })
   quantity!: number;
 
+  /** Stok takip birimi: quantity bu birimden sayilir. */
   @IsIn(STOCK_UNITS, { message: 'Geçersiz birim' })
   unit!: StockUnit;
+
+  /** Urunun is emrinde secilebilecegi birimler; en az bir tane. */
+  @IsArray()
+  @ArrayNotEmpty({ message: 'En az bir birim seçin' })
+  @ArrayUnique()
+  @IsIn(STOCK_UNITS, { each: true, message: 'Geçersiz birim' })
+  units!: StockUnit[];
 
   @Type(() => Number)
   @IsNumber(
@@ -39,10 +50,11 @@ export class CreateStockDto {
   @Min(0, { message: 'Kritik seviye negatif olamaz' })
   minLevel!: number;
 
+  /** Raf/konum bilgi amacli: bos birakilip sonradan doldurulabilir. */
+  @IsOptional()
   @IsString()
-  @IsNotEmpty({ message: 'Konum zorunludur' })
   @MaxLength(120)
-  location!: string;
+  location?: string;
 
   @IsOptional()
   @IsString()

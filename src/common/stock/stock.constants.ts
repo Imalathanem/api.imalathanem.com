@@ -1,4 +1,10 @@
-export const STOCK_UNITS = ['adet', 'kg', 'metre', 'takim'] as const;
+export const STOCK_UNITS = [
+  'adet',
+  'kg',
+  'metre',
+  'metrekare',
+  'takim',
+] as const;
 
 export type StockUnit = (typeof STOCK_UNITS)[number];
 
@@ -18,6 +24,7 @@ export const STOCK_UNIT_LABELS: Record<StockUnit, string> = {
   adet: 'adet',
   kg: 'kg',
   metre: 'metre',
+  metrekare: 'm²',
   takim: 'takım',
 };
 

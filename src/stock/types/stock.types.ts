@@ -26,7 +26,14 @@ export interface StockDocument {
   name: string;
   sku: string;
   quantity: number;
+  /** Stok takip birimi: quantity her zaman bu birimden. units icinde olmali. */
   unit: StockUnit;
+  /**
+   * Urunun is emrinde secilebilecegi birimler. Bir urun hem metre hem m²
+   * olarak siparis edilebilir; miktar donusumu yapilmaz, secim bilgi amaclidir.
+   * Eski kayitlarda alan yok — okurken [unit] varsayilir.
+   */
+  units: StockUnit[];
   minLevel: number;
   location: string;
   note: string | null;
@@ -52,6 +59,7 @@ export interface StockResponse {
   sku: string;
   quantity: number;
   unit: StockUnit;
+  units: StockUnit[];
   minLevel: number;
   location: string;
   createdAt: string;
@@ -79,6 +87,7 @@ export interface CreateStockInput {
   sku: string;
   quantity: number;
   unit: StockUnit;
+  units: StockUnit[];
   minLevel: number;
   location: string;
   note: string | null;
@@ -89,6 +98,7 @@ export interface UpdateStockInput {
   name?: string;
   sku?: string;
   unit?: StockUnit;
+  units?: StockUnit[];
   minLevel?: number;
   location?: string;
   note?: string | null;

@@ -7,14 +7,18 @@ import { Document, Filter, MongoServerError, ObjectId } from 'mongodb';
 import { randomBytes } from 'crypto';
 import { resolvePagination } from '../common/pagination/pagination';
 import {
+  formatQuoteAmountTr,
   nextWorkOrderStatus,
   progressForStatus,
+  QUOTE_DECISION_LABELS,
+  QuoteStatus,
   WORK_ORDER_STATUS_LABELS,
   WorkOrderStatus,
 } from '../common/work-order/work-order.constants';
 import { DatabaseService } from '../database/database.service';
 import { WORK_ORDERS_COLLECTION } from './documents/work-order.document';
 import {
+  AddQuoteInput,
   CreateWorkOrderInput,
   UpdateWorkOrderInput,
   WorkOrderDocument,
@@ -161,6 +165,7 @@ export class WorkOrdersService {
         code: await this.nextCode(input.organizationId, now.getFullYear()),
         customerId: input.customerId,
         customerName: input.customerName.trim(),
+        productId: input.productId,
         productName: input.productName.trim(),
         quantity: input.quantity,
         unit: input.unit,
@@ -169,6 +174,9 @@ export class WorkOrdersService {
         dueDate: input.dueDate,
         assigneeName: input.assigneeName?.trim() || null,
         note: input.note?.trim() || null,
+        quotes: [],
+        approvedQuoteId: null,
+        approvedAmount: null,
         activity: [
           {
             id: this.newActivityId(),
@@ -214,6 +222,9 @@ export class WorkOrdersService {
     }
     if (input.customerName !== undefined) {
       changes.customerName = input.customerName.trim();
+    }
+    if (input.productId !== undefined) {
+      changes.productId = input.productId;
     }
     if (input.productName !== undefined) {
       changes.productName = input.productName.trim();
@@ -406,6 +417,8 @@ export class WorkOrdersService {
       code: doc.code,
       customerId: doc.customerId?.toHexString() ?? null,
       customerName: doc.customerName,
+      // Alan sonradan eklendi: serbest metinli eski kayitlarda yok.
+      productId: doc.productId?.toHexString() ?? null,
       productName: doc.productName,
       quantity: doc.quantity,
       unit: doc.unit,
@@ -416,6 +429,22 @@ export class WorkOrdersService {
       updatedAt: doc.updatedAt.toISOString(),
       assigneeName: doc.assigneeName,
       note: doc.note,
+      // Teklif alanlari sonradan eklendi: eski kayitlarda yok.
+      quotes: (doc.quotes ?? []).map((item) => ({
+        id: item.id,
+        no: item.no,
+        title: item.title,
+        amount: item.amount,
+        validUntil: item.validUntil ? item.validUntil.toISOString() : null,
+        note: item.note,
+        status: item.status,
+        createdAt: item.createdAt.toISOString(),
+        createdBy: item.createdBy,
+        decidedAt: item.decidedAt ? item.decidedAt.toISOString() : null,
+        decidedBy: item.decidedBy,
+      })),
+      approvedQuoteId: doc.approvedQuoteId ?? null,
+      approvedAmount: doc.approvedAmount ?? null,
       activity: doc.activity.map((item) => ({
         id: item.id,
         at: item.at.toISOString(),
@@ -442,6 +471,208 @@ export class WorkOrdersService {
     const next = (match ? Number(match[1]) : 0) + 1;
 
     return `${prefix}${String(next).padStart(4, '0')}`;
+  }
+
+  /**
+   * Yeni teklif ekler. Teklif numarasi (`no`) aggregation pipeline icinde
+   * dizinin o anki boyutundan uretilir — es zamanli iki ekleme ayni numarayi
+   * almaz, once-oku-sonra-yaz yarisi olusmaz.
+   */
+  async addQuote(
+    organizationId: ObjectId,
+    id: ObjectId,
+    input: AddQuoteInput,
+  ): Promise<WorkOrderDocument> {
+    const now = new Date();
+    const quoteNo = { $add: [{ $size: { $ifNull: ['$quotes', []] } }, 1] };
+
+    // Kullanici metinleri $literal ile sarilir: '$' ile baslayan bir metin
+    // aksi halde alan yolu olarak yorumlanir.
+    const quote = {
+      id: { $literal: this.newQuoteId() },
+      no: quoteNo,
+      title: { $literal: input.title },
+      amount: { $literal: input.amount },
+      validUntil: { $literal: input.validUntil },
+      note: { $literal: input.note },
+      status: { $literal: 'beklemede' },
+      createdAt: { $literal: now },
+      createdBy: { $literal: input.actorName },
+      decidedAt: { $literal: null },
+      decidedBy: { $literal: null },
+    };
+
+    const activityEntry = {
+      id: { $literal: this.newActivityId() },
+      at: { $literal: now },
+      actorName: { $literal: input.actorName },
+      type: { $literal: 'quote' },
+      message: {
+        $concat: [
+          { $literal: 'Teklif #' },
+          { $toString: quoteNo },
+          { $literal: ` eklendi: ${formatQuoteAmountTr(input.amount)}` },
+        ],
+      },
+    };
+
+    const result = await this.collection().findOneAndUpdate(
+      { _id: id, organizationId, deletedAt: null },
+      [
+        {
+          $set: {
+            quotes: {
+              $concatArrays: [{ $ifNull: ['$quotes', []] }, [quote]],
+            },
+            activity: {
+              $concatArrays: [[activityEntry], { $ifNull: ['$activity', []] }],
+            },
+            updatedAt: now,
+          },
+        },
+      ],
+      { returnDocument: 'after' },
+    );
+
+    if (!result) {
+      throw new NotFoundException('İş emri bulunamadı');
+    }
+
+    return result;
+  }
+
+  /**
+   * Teklif durumunu degistirir. Onaylama tek bir pipeline icinde yapilir:
+   * hedef teklif onaylanirken onceki onayli teklif beklemeye alinir ve
+   * approvedQuoteId/approvedAmount dizinin son halinden turetilir. Bu yuzden
+   * "iki onayli teklif" ya da "dizi ile ozet alan celisiyor" durumu olusamaz.
+   */
+  async decideQuote(
+    organizationId: ObjectId,
+    id: ObjectId,
+    quoteId: string,
+    status: QuoteStatus,
+    actorName: string,
+  ): Promise<WorkOrderDocument> {
+    const current = await this.findById(organizationId, id);
+    const quote = (current.quotes ?? []).find((item) => item.id === quoteId);
+
+    if (!quote) {
+      throw new NotFoundException('Teklif bulunamadı');
+    }
+
+    const now = new Date();
+    const decided = {
+      $mergeObjects: [
+        '$$quote',
+        {
+          status,
+          decidedAt: { $literal: now },
+          decidedBy: { $literal: actorName },
+        },
+      ],
+    };
+
+    // Baska bir teklif onaylandiginda eskisi reddedilmis sayilmaz, beklemeye doner.
+    const demotedIfApproved =
+      status === 'onaylandi'
+        ? {
+            $cond: [
+              { $eq: ['$$quote.status', 'onaylandi'] },
+              {
+                $mergeObjects: [
+                  '$$quote',
+                  { status: 'beklemede', decidedAt: null, decidedBy: null },
+                ],
+              },
+              '$$quote',
+            ],
+          }
+        : '$$quote';
+
+    const approved = {
+      $filter: {
+        input: '$quotes',
+        as: 'quote',
+        cond: { $eq: ['$$quote.status', 'onaylandi'] },
+      },
+    };
+
+    const activityEntry = {
+      id: { $literal: this.newActivityId() },
+      at: { $literal: now },
+      actorName: { $literal: actorName },
+      type: { $literal: 'quote' },
+      message: {
+        $literal: `Teklif #${quote.no} ${QUOTE_DECISION_LABELS[status]}: ${formatQuoteAmountTr(quote.amount)}`,
+      },
+    };
+
+    const result = await this.collection().findOneAndUpdate(
+      { _id: id, organizationId, deletedAt: null },
+      [
+        {
+          $set: {
+            quotes: {
+              $map: {
+                input: { $ifNull: ['$quotes', []] },
+                as: 'quote',
+                in: {
+                  $cond: [
+                    { $eq: ['$$quote.id', { $literal: quoteId }] },
+                    decided,
+                    demotedIfApproved,
+                  ],
+                },
+              },
+            },
+          },
+        },
+        {
+          $set: {
+            approvedQuoteId: {
+              $ifNull: [
+                {
+                  $first: {
+                    $map: { input: approved, as: 'quote', in: '$$quote.id' },
+                  },
+                },
+                null,
+              ],
+            },
+            approvedAmount: {
+              $ifNull: [
+                {
+                  $first: {
+                    $map: {
+                      input: approved,
+                      as: 'quote',
+                      in: '$$quote.amount',
+                    },
+                  },
+                },
+                null,
+              ],
+            },
+            activity: {
+              $concatArrays: [[activityEntry], { $ifNull: ['$activity', []] }],
+            },
+            updatedAt: now,
+          },
+        },
+      ],
+      { returnDocument: 'after' },
+    );
+
+    if (!result) {
+      throw new NotFoundException('İş emri bulunamadı');
+    }
+
+    return result;
+  }
+
+  private newQuoteId(): string {
+    return `q-${randomBytes(4).toString('hex')}`;
   }
 
   private newActivityId(): string {
