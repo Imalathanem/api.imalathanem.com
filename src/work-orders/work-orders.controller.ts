@@ -212,7 +212,7 @@ export class WorkOrdersController {
     return this.workOrdersService.toResponse(doc);
   }
 
-  /** Teklif girisi ve karari teklif rolunun isi; usta/sofor fiyat gormez. */
+  /** Teklif girisi ve karari teklif rolunun isi. Okuma her role acik. */
   @Post(':id/quotes')
   @Roles('owner', 'teklif')
   async addQuote(
