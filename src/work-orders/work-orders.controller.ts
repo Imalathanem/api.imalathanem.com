@@ -114,7 +114,8 @@ export class WorkOrdersController {
       throw new BadRequestException('Ürün seçin veya ürün adı girin');
     }
 
-    if (product) {
+    // Birim acilista bos birakilabilir; yalnizca gonderildiginde dogrulanir.
+    if (product && dto.unit) {
       this.assertUnitAllowed(dto.unit, product);
     }
 
@@ -124,8 +125,8 @@ export class WorkOrdersController {
       customerName,
       productId: product?._id ?? null,
       productName,
-      quantity: dto.quantity,
-      unit: dto.unit,
+      quantity: dto.quantity ?? null,
+      unit: dto.unit ?? null,
       dueDate: new Date(dto.dueDate),
       assigneeName: dto.assigneeName ?? null,
       note: dto.note ?? null,
@@ -155,8 +156,12 @@ export class WorkOrdersController {
     const productId = dto.productId ?? current.productId?.toHexString();
     const product = await this.resolveProduct(organizationId, productId);
 
-    if (product) {
-      this.assertUnitAllowed(dto.unit ?? current.unit, product);
+    // Birim henuz girilmemis olabilir; ancak bir deger varsa dogrulanir.
+    // dto.unit === null "temizle" demek, gonderilmemis olmakla ayni degil.
+    const effectiveUnit = dto.unit !== undefined ? dto.unit : current.unit;
+
+    if (product && effectiveUnit) {
+      this.assertUnitAllowed(effectiveUnit, product);
     }
 
     const doc = await this.workOrdersService.update(

@@ -56,8 +56,9 @@ export interface WorkOrderDocument {
   /** Stok kartina referans. Serbest metinle acilan eski kayitlarda null. */
   productId: ObjectId | null;
   productName: string;
-  quantity: number;
-  unit: WorkOrderUnit;
+  /** Acilista girilmemis olabilir; sonradan duzenleme ile doldurulur. */
+  quantity: number | null;
+  unit: WorkOrderUnit | null;
   status: WorkOrderStatus;
   progress: number;
   dueDate: Date;
@@ -92,8 +93,8 @@ export interface WorkOrderResponse {
   customerName: string;
   productId: string | null;
   productName: string;
-  quantity: number;
-  unit: WorkOrderUnit;
+  quantity: number | null;
+  unit: WorkOrderUnit | null;
   status: WorkOrderStatus;
   progress: number;
   dueDate: string;
@@ -135,8 +136,8 @@ export interface UpdateWorkOrderInput {
   customerName?: string;
   productId?: ObjectId | null;
   productName?: string;
-  quantity?: number;
-  unit?: WorkOrderUnit;
+  quantity?: number | null;
+  unit?: WorkOrderUnit | null;
   dueDate?: Date;
   assigneeName?: string | null;
   note?: string | null;
@@ -148,8 +149,8 @@ export interface CreateWorkOrderInput {
   customerName: string;
   productId: ObjectId | null;
   productName: string;
-  quantity: number;
-  unit: WorkOrderUnit;
+  quantity: number | null;
+  unit: WorkOrderUnit | null;
   dueDate: Date;
   assigneeName: string | null;
   note: string | null;

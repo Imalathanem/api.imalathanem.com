@@ -39,13 +39,19 @@ export class CreateWorkOrderDto {
   @MaxLength(200)
   productName?: string;
 
+  /**
+   * Miktar ve birim acilista bilinmeyebilir; is emri acildiktan sonra
+   * duzenleme ekranindan girilir. Verilmezse kayitta null durur.
+   */
+  @IsOptional()
   @Type(() => Number)
   @IsNumber({}, { message: 'Miktar sayı olmalıdır' })
   @Min(0.0001, { message: 'Miktar 0’dan büyük olmalı' })
-  quantity!: number;
+  quantity?: number;
 
+  @IsOptional()
   @IsIn(WORK_ORDER_UNITS, { message: 'Geçersiz birim' })
-  unit!: WorkOrderUnit;
+  unit?: WorkOrderUnit;
 
   @IsDateString({}, { message: 'Geçerli bir termin tarihi girin' })
   dueDate!: string;

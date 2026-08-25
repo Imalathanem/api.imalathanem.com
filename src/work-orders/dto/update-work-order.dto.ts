@@ -38,15 +38,16 @@ export class UpdateWorkOrderDto {
   @MaxLength(200)
   productName?: string;
 
+  /** null gonderilirse miktar temizlenir: henuz belli degil demektir. */
   @IsOptional()
   @Type(() => Number)
   @IsNumber({}, { message: 'Miktar sayı olmalıdır' })
   @Min(0.0001, { message: 'Miktar 0’dan büyük olmalı' })
-  quantity?: number;
+  quantity?: number | null;
 
   @IsOptional()
   @IsIn(WORK_ORDER_UNITS, { message: 'Geçersiz birim' })
-  unit?: WorkOrderUnit;
+  unit?: WorkOrderUnit | null;
 
   @IsOptional()
   @IsDateString({}, { message: 'Geçerli bir termin tarihi girin' })

@@ -101,6 +101,12 @@ kartta tanımlı `units` listesinden biri olmak zorundadır** — değilse `400`
 birimleri listeleyerek döner. Ürün de müşteri gibi denormalize saklanır
 (`productName`); eski kayıtlarda `productId` `null`.
 
+`quantity` ve `unit` **oluştururken opsiyoneldir**: iş emri açılırken miktar çoğu
+zaman belli değildir, sonradan `PATCH /work-orders/:id` ile girilir. Verilmezlerse
+kayıtta `null` dururlar ve yanıtta `null` dönerler — birim doğrulaması yalnızca bir
+değer gönderildiğinde çalışır. `PATCH` içinde açıkça `null` göndermek alanı
+temizler; alanı hiç göndermemek mevcut değeri korur.
+
 Durum akışı: `bekliyor → uretimde → sevkiyatta → tamamlandi`. Atlamalı geçiş `400` döner.
 `sort=durum` sıralaması sunucuda `$indexOfArray` ile yapılır, böylece sayfalama bozulmaz.
 
