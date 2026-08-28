@@ -1,5 +1,10 @@
 import { ObjectId } from 'mongodb';
 import { PaginationInput } from '../../common/pagination/pagination';
+import { ProcessStep } from '../../common/process/process.constants';
+import {
+  WorkOrderStepData,
+  WorkOrderStepStatus,
+} from '../../common/work-order/work-order-step.constants';
 import {
   QuoteStatus,
   WorkOrderSort,
@@ -7,7 +12,8 @@ import {
   WorkOrderUnit,
 } from '../../common/work-order/work-order.constants';
 
-export type WorkOrderActivityType = 'created' | 'status' | 'note' | 'quote';
+export type WorkOrderActivityType =
+  'created' | 'status' | 'note' | 'quote' | 'step';
 
 export interface WorkOrderQuoteDocument {
   id: string;
@@ -46,22 +52,50 @@ export interface WorkOrderActivityDocument {
   message: string;
 }
 
+/**
+ * Is emri acilirken organizasyonun o anki surec adimlari kopyalanir.
+ * Ayarlar'da sonradan yapilan siralama degisikligi devam eden isi bozmasin
+ * diye sira burada donar.
+ */
+export interface WorkOrderStepDocument {
+  key: ProcessStep;
+  /** 0-tabanli; dizideki fiziksel sira ile ayni tutulur. */
+  order: number;
+  status: WorkOrderStepStatus;
+  data: WorkOrderStepData | null;
+  savedAt: Date | null;
+  savedBy: string | null;
+}
+
+export interface WorkOrderStepResponse {
+  key: ProcessStep;
+  order: number;
+  status: WorkOrderStepStatus;
+  data: Record<string, unknown> | null;
+  savedAt: string | null;
+  savedBy: string | null;
+}
+
 export interface WorkOrderDocument {
   _id: ObjectId;
   organizationId: ObjectId;
   code: string;
+  /** Isin kisa basligi. Alan sonradan eklendi: eski kayitlarda yok. */
+  title: string;
   /** Cari karta referans. Eski kayitlarda null olabilir. */
   customerId: ObjectId | null;
   customerName: string;
   /** Stok kartina referans. Serbest metinle acilan eski kayitlarda null. */
   productId: ObjectId | null;
+  /** Acilista bilinmeyebilir; girilmemisse bos string. */
   productName: string;
   /** Acilista girilmemis olabilir; sonradan duzenleme ile doldurulur. */
   quantity: number | null;
   unit: WorkOrderUnit | null;
   status: WorkOrderStatus;
   progress: number;
-  dueDate: Date;
+  /** Acilista bilinmeyebilir; sonradan duzenleme ile doldurulur. */
+  dueDate: Date | null;
   assigneeName: string | null;
   note: string | null;
   quotes: WorkOrderQuoteDocument[];
@@ -72,6 +106,11 @@ export interface WorkOrderDocument {
    */
   approvedQuoteId: string | null;
   approvedAmount: number | null;
+  /**
+   * Alan sonradan eklendi: eski kayitlarda yok. Bos dizi "sihirbaz yok,
+   * eski durum ilerletme akisi gecerli" demektir.
+   */
+  steps: WorkOrderStepDocument[];
   activity: WorkOrderActivityDocument[];
   deletedAt: Date | null;
   createdAt: Date;
@@ -89,6 +128,8 @@ export interface WorkOrderActivityResponse {
 export interface WorkOrderResponse {
   id: string;
   code: string;
+  /** Eski kayitlarda alan yok; mapper bos string dondurur. */
+  title: string;
   customerId: string | null;
   customerName: string;
   productId: string | null;
@@ -97,7 +138,7 @@ export interface WorkOrderResponse {
   unit: WorkOrderUnit | null;
   status: WorkOrderStatus;
   progress: number;
-  dueDate: string;
+  dueDate: string | null;
   createdAt: string;
   updatedAt: string;
   assigneeName: string | null;
@@ -105,6 +146,7 @@ export interface WorkOrderResponse {
   quotes: WorkOrderQuoteResponse[];
   approvedQuoteId: string | null;
   approvedAmount: number | null;
+  steps: WorkOrderStepResponse[];
   activity: WorkOrderActivityResponse[];
 }
 
@@ -113,6 +155,14 @@ export interface AddQuoteInput {
   amount: number;
   validUntil: Date | null;
   note: string | null;
+  actorName: string;
+}
+
+export interface SaveStepInput {
+  key: ProcessStep;
+  data: WorkOrderStepData | null;
+  /** Uretim adimi is emrinin ust duzey alanlarini da gunceller. */
+  fields?: UpdateWorkOrderInput;
   actorName: string;
 }
 
@@ -132,6 +182,7 @@ export interface WorkOrderListFilters extends PaginationInput {
 }
 
 export interface UpdateWorkOrderInput {
+  title?: string;
   customerId?: ObjectId | null;
   customerName?: string;
   productId?: ObjectId | null;
@@ -145,14 +196,17 @@ export interface UpdateWorkOrderInput {
 
 export interface CreateWorkOrderInput {
   organizationId: ObjectId;
+  title: string;
   customerId: ObjectId | null;
   customerName: string;
   productId: ObjectId | null;
   productName: string;
   quantity: number | null;
   unit: WorkOrderUnit | null;
-  dueDate: Date;
+  dueDate: Date | null;
   assigneeName: string | null;
   note: string | null;
+  /** Is emri acilirken organizasyondan kopyalanan surec adimlari. */
+  processSteps: ProcessStep[];
   actorName: string;
 }

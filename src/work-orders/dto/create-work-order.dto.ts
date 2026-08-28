@@ -16,6 +16,15 @@ import {
 } from '../../common/work-order/work-order.constants';
 
 export class CreateWorkOrderDto {
+  /**
+   * İşin kısa başlığı. Panel açılışta soruyor ama DTO'da zorunlu değil:
+   * alan sonradan eklendi, başlıksız POST atan eski istemciler kırılmasın.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200, { message: 'Başlık en fazla 200 karakter' })
+  title?: string;
+
   /** Cari karttan seçilen müşteri. Verilirse unvan karttan alınır. */
   @IsOptional()
   @IsMongoId({ message: 'Geçersiz müşteri' })
@@ -32,10 +41,13 @@ export class CreateWorkOrderDto {
   @IsMongoId({ message: 'Geçersiz ürün' })
   productId?: string;
 
-  /** productId verilmediginde zorunlu: serbest metin urun adi. */
+  /**
+   * Serbest metin urun adi. Acilista urun de bilinmeyebilir: is emri yalnizca
+   * musteri ile acilir, urun sonraki adimlarda girilir.
+   */
   @IsOptional()
   @IsString()
-  @IsNotEmpty({ message: 'Ürün adı zorunludur' })
+  @IsNotEmpty({ message: 'Ürün adı boş olamaz' })
   @MaxLength(200)
   productName?: string;
 
@@ -53,8 +65,10 @@ export class CreateWorkOrderDto {
   @IsIn(WORK_ORDER_UNITS, { message: 'Geçersiz birim' })
   unit?: WorkOrderUnit;
 
+  /** Termin acilista bilinmeyebilir; verilmezse kayitta null durur. */
+  @IsOptional()
   @IsDateString({}, { message: 'Geçerli bir termin tarihi girin' })
-  dueDate!: string;
+  dueDate?: string;
 
   @IsOptional()
   @IsString()

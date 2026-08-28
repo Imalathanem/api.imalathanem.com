@@ -15,16 +15,28 @@ import {
   WORK_ORDER_STATUS_LABELS,
   WorkOrderStatus,
 } from '../common/work-order/work-order.constants';
+import {
+  PROCESS_STEP_LABELS,
+  ProcessStep,
+} from '../common/process/process.constants';
+import {
+  STEP_DATE_FIELDS,
+  STEP_TO_STATUS,
+  stepProgress,
+} from '../common/work-order/work-order-step.constants';
 import { DatabaseService } from '../database/database.service';
 import { WORK_ORDERS_COLLECTION } from './documents/work-order.document';
 import {
   AddQuoteInput,
   CreateWorkOrderInput,
+  SaveStepInput,
   UpdateWorkOrderInput,
   WorkOrderDocument,
   WorkOrderListFilters,
   WorkOrderResponse,
   WorkOrderStatsResponse,
+  WorkOrderStepDocument,
+  WorkOrderStepResponse,
 } from './types/work-order.types';
 
 const DUPLICATE_KEY_ERROR = 11000;
@@ -76,6 +88,7 @@ export class WorkOrdersService {
       const regex = { $regex: escaped, $options: 'i' };
       query.$or = [
         { code: regex },
+        { title: regex },
         { customerName: regex },
         { productName: regex },
       ];
@@ -115,12 +128,31 @@ export class WorkOrdersService {
       return { docs, total };
     }
 
-    const sortSpec: Record<string, 1 | -1> =
-      sort === 'termin' ? { dueDate: 1 } : { createdAt: -1 };
+    // Termin acilista bos birakilabilir. Mongo'da null tarihlerden once gelir,
+    // yani ham { dueDate: 1 } terminsiz kayitlari listenin basina yigardi.
+    // Once terminli kayitlar, sonra terminsizler.
+    if (sort === 'termin') {
+      const docs = await this.collection()
+        .aggregate<WorkOrderDocument>([
+          { $match: query as Document },
+          {
+            $addFields: {
+              hasDueDate: { $cond: [{ $ifNull: ['$dueDate', false] }, 0, 1] },
+            },
+          },
+          { $sort: { hasDueDate: 1, dueDate: 1, createdAt: -1 } },
+          { $skip: pagination.skip },
+          { $limit: pagination.pageSize },
+          { $unset: 'hasDueDate' },
+        ])
+        .toArray();
+
+      return { docs, total };
+    }
 
     const docs = await this.collection()
       .find(query)
-      .sort(sortSpec)
+      .sort({ createdAt: -1 })
       .skip(pagination.skip)
       .limit(pagination.pageSize)
       .toArray();
@@ -163,6 +195,7 @@ export class WorkOrdersService {
         _id: new ObjectId(),
         organizationId: input.organizationId,
         code: await this.nextCode(input.organizationId, now.getFullYear()),
+        title: input.title.trim(),
         customerId: input.customerId,
         customerName: input.customerName.trim(),
         productId: input.productId,
@@ -177,6 +210,7 @@ export class WorkOrdersService {
         quotes: [],
         approvedQuoteId: null,
         approvedAmount: null,
+        steps: this.buildSteps(input.processSteps),
         activity: [
           {
             id: this.newActivityId(),
@@ -215,35 +249,10 @@ export class WorkOrdersService {
     id: ObjectId,
     input: UpdateWorkOrderInput,
   ): Promise<WorkOrderDocument> {
-    const changes: Partial<WorkOrderDocument> = { updatedAt: new Date() };
-
-    if (input.customerId !== undefined) {
-      changes.customerId = input.customerId;
-    }
-    if (input.customerName !== undefined) {
-      changes.customerName = input.customerName.trim();
-    }
-    if (input.productId !== undefined) {
-      changes.productId = input.productId;
-    }
-    if (input.productName !== undefined) {
-      changes.productName = input.productName.trim();
-    }
-    if (input.quantity !== undefined) {
-      changes.quantity = input.quantity;
-    }
-    if (input.unit !== undefined) {
-      changes.unit = input.unit;
-    }
-    if (input.dueDate !== undefined) {
-      changes.dueDate = input.dueDate;
-    }
-    if (input.assigneeName !== undefined) {
-      changes.assigneeName = input.assigneeName?.trim() || null;
-    }
-    if (input.note !== undefined) {
-      changes.note = input.note?.trim() || null;
-    }
+    const changes: Partial<WorkOrderDocument> = {
+      ...this.buildFieldChanges(input),
+      updatedAt: new Date(),
+    };
 
     const result = await this.collection().findOneAndUpdate(
       { _id: id, organizationId, deletedAt: null },
@@ -359,6 +368,168 @@ export class WorkOrdersService {
   }
 
   /**
+   * Adim kaydi. Sunucu tarafinda tek kural: kendinden onceki adimlarin hepsi
+   * tamamlanmis olmali — istemcideki buton kilidi tek basina yeterli degil.
+   *
+   * Durum ilerletme updateStatus uzerinden yapilmaz: updateStatus yalnizca bir
+   * sonraki duruma izin verir, teslimat adimi olmayan bir organizasyonda
+   * imalat -> montaj gecisi orada patlar. Bunun yerine syncStatus semantigi
+   * kullanilir: asla geriye gitmez, progress monoton artar.
+   */
+  async saveStep(
+    organizationId: ObjectId,
+    id: ObjectId,
+    input: SaveStepInput,
+  ): Promise<WorkOrderDocument> {
+    const current = await this.findById(organizationId, id);
+    const steps = current.steps ?? [];
+
+    if (steps.length === 0) {
+      throw new BadRequestException('Bu iş emrinde süreç adımı tanımlı değil');
+    }
+
+    const index = steps.findIndex((step) => step.key === input.key);
+
+    if (index < 0) {
+      throw new NotFoundException('Adım bu iş emrinde tanımlı değil');
+    }
+
+    const blocking = steps
+      .slice(0, index)
+      .find((step) => step.status !== 'tamamlandi');
+
+    if (blocking) {
+      throw new BadRequestException(
+        `Önce ${PROCESS_STEP_LABELS[blocking.key]} adımını kaydedin`,
+      );
+    }
+
+    // Teklif adiminin kendi formu yok: onayli teklif varsa tamamlanmis sayilir.
+    if (input.key === 'teklif' && !current.approvedQuoteId) {
+      throw new BadRequestException('Önce bir teklifi onaylayın');
+    }
+
+    const now = new Date();
+    const nextSteps: WorkOrderStepDocument[] = steps.map((step, position) =>
+      position === index
+        ? {
+            ...step,
+            status: 'tamamlandi' as const,
+            data: input.data,
+            savedAt: now,
+            savedBy: input.actorName,
+          }
+        : step,
+    );
+
+    const isLastStep = index === steps.length - 1;
+    const completed = nextSteps.filter(
+      (step) => step.status === 'tamamlandi',
+    ).length;
+
+    // Son adim bitince is emri kapanir; STEP_TO_STATUS'a bakilmaz.
+    const targetStatus: WorkOrderStatus = isLastStep
+      ? 'tamamlandi'
+      : STEP_TO_STATUS[input.key];
+    const movesForward =
+      STATUS_FLOW.indexOf(targetStatus) > STATUS_FLOW.indexOf(current.status);
+    const status = movesForward ? targetStatus : current.status;
+    const progress = isLastStep
+      ? 100
+      : Math.max(current.progress, stepProgress(completed, nextSteps.length));
+
+    const message = movesForward
+      ? `${PROCESS_STEP_LABELS[input.key]} adımı kaydedildi · Durum: ${WORK_ORDER_STATUS_LABELS[status]}`
+      : `${PROCESS_STEP_LABELS[input.key]} adımı kaydedildi`;
+
+    const result = await this.collection().findOneAndUpdate(
+      { _id: id, organizationId, deletedAt: null },
+      {
+        $set: {
+          ...this.buildFieldChanges(input.fields ?? {}),
+          steps: nextSteps,
+          status,
+          progress,
+          updatedAt: now,
+        },
+        $push: {
+          activity: {
+            $each: [
+              {
+                id: this.newActivityId(),
+                at: now,
+                actorName: input.actorName,
+                type: 'step' as const,
+                message,
+              },
+            ],
+            $position: 0,
+          },
+        },
+      },
+      { returnDocument: 'after' },
+    );
+
+    if (!result) {
+      throw new NotFoundException('İş emri bulunamadı');
+    }
+
+    return result;
+  }
+
+  /** Acilista organizasyonun adim seti ve sirasi is emrine kopyalanir. */
+  private buildSteps(processSteps: ProcessStep[]): WorkOrderStepDocument[] {
+    return processSteps.map((key, order) => ({
+      key,
+      order,
+      status: 'bekliyor' as const,
+      data: null,
+      savedAt: null,
+      savedBy: null,
+    }));
+  }
+
+  /** update() ve saveStep() ust duzey alanlari ayni sekilde haritalar. */
+  private buildFieldChanges(
+    input: UpdateWorkOrderInput,
+  ): Partial<WorkOrderDocument> {
+    const changes: Partial<WorkOrderDocument> = {};
+
+    if (input.title !== undefined) {
+      changes.title = input.title.trim();
+    }
+    if (input.customerId !== undefined) {
+      changes.customerId = input.customerId;
+    }
+    if (input.customerName !== undefined) {
+      changes.customerName = input.customerName.trim();
+    }
+    if (input.productId !== undefined) {
+      changes.productId = input.productId;
+    }
+    if (input.productName !== undefined) {
+      changes.productName = input.productName.trim();
+    }
+    if (input.quantity !== undefined) {
+      changes.quantity = input.quantity;
+    }
+    if (input.unit !== undefined) {
+      changes.unit = input.unit;
+    }
+    if (input.dueDate !== undefined) {
+      changes.dueDate = input.dueDate;
+    }
+    if (input.assigneeName !== undefined) {
+      changes.assigneeName = input.assigneeName?.trim() || null;
+    }
+    if (input.note !== undefined) {
+      changes.note = input.note?.trim() || null;
+    }
+
+    return changes;
+  }
+
+  /**
    * Bagli modullerin (uretim, sevkiyat) is emrini ileri tasimasi icin.
    * updateStatus'un aksine tek adim sarti aranmaz; ama asla geri gitmez.
    */
@@ -415,6 +586,8 @@ export class WorkOrdersService {
     return {
       id: doc._id.toHexString(),
       code: doc.code,
+      // Alan sonradan eklendi: eski kayitlarda yok, gocmen yerine burada dolar.
+      title: doc.title ?? '',
       customerId: doc.customerId?.toHexString() ?? null,
       customerName: doc.customerName,
       // Alan sonradan eklendi: serbest metinli eski kayitlarda yok.
@@ -424,7 +597,8 @@ export class WorkOrdersService {
       unit: doc.unit,
       status: doc.status,
       progress: doc.progress,
-      dueDate: doc.dueDate.toISOString(),
+      // Termin acilista girilmemis olabilir.
+      dueDate: doc.dueDate ? doc.dueDate.toISOString() : null,
       createdAt: doc.createdAt.toISOString(),
       updatedAt: doc.updatedAt.toISOString(),
       assigneeName: doc.assigneeName,
@@ -445,6 +619,8 @@ export class WorkOrdersService {
       })),
       approvedQuoteId: doc.approvedQuoteId ?? null,
       approvedAmount: doc.approvedAmount ?? null,
+      // Alan sonradan eklendi: eski kayitlarda yok, bos dizi eski akis demek.
+      steps: (doc.steps ?? []).map((step) => this.stepToResponse(step)),
       activity: doc.activity.map((item) => ({
         id: item.id,
         at: item.at.toISOString(),
@@ -452,6 +628,31 @@ export class WorkOrdersService {
         type: item.type,
         message: item.message,
       })),
+    };
+  }
+
+  /** data icindeki tarih alanlari yanitta ISO string'e cevrilir. */
+  private stepToResponse(step: WorkOrderStepDocument): WorkOrderStepResponse {
+    const raw = step.data as Record<string, unknown> | null;
+    let data: Record<string, unknown> | null = null;
+
+    if (raw) {
+      data = { ...raw };
+
+      for (const field of STEP_DATE_FIELDS[step.key]) {
+        const value = data[field];
+        data[field] =
+          value instanceof Date ? value.toISOString() : (value ?? null);
+      }
+    }
+
+    return {
+      key: step.key,
+      order: step.order,
+      status: step.status,
+      data,
+      savedAt: step.savedAt ? step.savedAt.toISOString() : null,
+      savedBy: step.savedBy,
     };
   }
 

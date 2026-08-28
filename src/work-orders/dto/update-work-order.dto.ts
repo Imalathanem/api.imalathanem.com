@@ -16,6 +16,12 @@ import {
 } from '../../common/work-order/work-order.constants';
 
 export class UpdateWorkOrderDto {
+  /** Baslik acilista girildi ama sonradan duzeltilebilmeli. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200, { message: 'Başlık en fazla 200 karakter' })
+  title?: string;
+
   /** Cari karttan secilen musteri; bos string bagi koparir. */
   @IsOptional()
   @IsMongoId({ message: 'Geçersiz müşteri' })
