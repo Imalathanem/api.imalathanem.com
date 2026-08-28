@@ -222,4 +222,53 @@ describe('WorkOrdersController adim dogrulama', () => {
       }),
     ).rejects.toThrow(BadRequestException);
   });
+
+  describe('step-members ucu', () => {
+    it('adimin rolundeki uyeleri ve sahibi doner', async () => {
+      findByOrganization.mockResolvedValueOnce([
+        { _id: ustaId, name: 'Ali Usta', role: 'usta', status: 'active' },
+        { _id: soforId, name: 'Veli Şoför', role: 'sofor', status: 'active' },
+        {
+          _id: new ObjectId(),
+          name: 'Sahip',
+          role: 'owner',
+          status: 'active',
+        },
+        {
+          _id: new ObjectId(),
+          name: 'Pasif Usta',
+          role: 'usta',
+          status: 'disabled',
+        },
+      ]);
+
+      const members = await controller.stepMembers(authUser('owner'), 'imalat');
+
+      expect(members.map((member) => member.name)).toEqual([
+        'Ali Usta',
+        'Sahip',
+      ]);
+    });
+
+    it('sevkiyat adiminda soforleri doner', async () => {
+      const members = await controller.stepMembers(
+        authUser('sofor'),
+        'teslimat',
+      );
+
+      expect(members.map((member) => member.name)).toEqual(['Veli Şoför']);
+    });
+
+    it('adimin rolu olmayan uyeye listeyi vermez', async () => {
+      await expect(
+        controller.stepMembers(authUser('sofor'), 'imalat'),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('tanimsiz adim anahtarini 404 yapar', async () => {
+      await expect(
+        controller.stepMembers(authUser('owner'), 'kaplama'),
+      ).rejects.toThrow(NotFoundException);
+    });
+  });
 });

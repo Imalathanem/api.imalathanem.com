@@ -110,6 +110,36 @@ export class WorkOrdersController {
     );
   }
 
+  /**
+   * Adim atamasi icin ekip listesi. Rol :key'den turer (STEP_TO_ROLES);
+   * GET /users owner'a kapali oldugu icin usta/sofor bu ucu kullanir.
+   */
+  @Get('step-members/:key')
+  async stepMembers(
+    @CurrentUser() authUser: AuthenticatedUser,
+    @Param('key') key: string,
+  ) {
+    const stepKey = this.toStepKey(key);
+    this.assertStepRole(authUser.role, stepKey);
+
+    const users = await this.usersService.findByOrganization(
+      new ObjectId(authUser.organizationId),
+    );
+    const roles = STEP_TO_ROLES[stepKey];
+
+    return users
+      .filter(
+        (user) =>
+          user.status === 'active' &&
+          (user.role === 'owner' || roles.includes(user.role)),
+      )
+      .map((user) => ({
+        id: user._id.toHexString(),
+        name: user.name,
+        role: user.role,
+      }));
+  }
+
   @Get(':id')
   async getById(
     @CurrentUser() authUser: AuthenticatedUser,

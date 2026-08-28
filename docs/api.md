@@ -84,13 +84,21 @@ Pozitif bakiye = alacak. `tone` saklanmaz, bakiyeden türetilir.
 | GET | `/work-orders` | `search`, `status`, `customerId`, `sort`, `page`, `pageSize` |
 | GET | `/work-orders/stats` | |
 | GET | `/work-orders/:id` | |
-| POST | `/work-orders` | `customerId` **veya** `customerName`, `productId` **veya** `productName` zorunlu |
+| POST | `/work-orders` | `customerId` **veya** `customerName` zorunlu; `title` opsiyonel |
 | PATCH | `/work-orders/:id` | |
 | DELETE | `/work-orders/:id` | soft delete |
 | POST | `/work-orders/:id/notes` | `activity`'ye `note` kaydı düşer |
 | POST | `/work-orders/:id/quotes` | `amount` zorunlu; `title`, `validUntil`, `note` opsiyonel |
 | PATCH | `/work-orders/:id/quotes/:quoteId` | `status: beklemede \| onaylandi \| reddedildi` |
 | PATCH | `/work-orders/:id/status` | yalnızca bir sonraki duruma |
+| GET | `/work-orders/step-members/:key` | adım ataması için ekip listesi; rol `:key`'den türer |
+| PUT | `/work-orders/:id/steps/:key` | adım kaydı; gövde adım tipine göre değişir |
+
+`title` iş emrinin kısa başlığıdır. Panel açılış formunda zorunlu tutar; **DTO'da
+opsiyoneldir** — alan sonradan eklendi, başlıksız POST atan istemciler kırılmasın.
+Gönderilmezse boş string saklanır. Alan öncesi açılmış kayıtlarda hiç yok; `toResponse`
+`''` döndürdüğü için migration gerekmedi. `search` `code`, `title`, `customerName` ve
+`productName` üzerinde çalışır. `PATCH /work-orders/:id` ile sonradan düzeltilebilir.
 
 `customerId` verilirse müşteri doğrulanır ve unvan cari karttan alınır; `customerName`
 denormalize saklanır, böylece liste sorgusu join gerektirmez. Eski kayıtlarda `customerId`
@@ -108,6 +116,42 @@ değer gönderildiğinde çalışır. `PATCH` içinde açıkça `null` gönderme
 temizler; alanı hiç göndermemek mevcut değeri korur.
 
 Durum akışı: `bekliyor → uretimde → sevkiyatta → tamamlandi`. Atlamalı geçiş `400` döner.
+
+### Süreç adımları (`steps[]`)
+
+İş emri açılırken organizasyonun o anki `processSteps` dizisi **sırasıyla** iş emrine
+kopyalanır. Ayarlar’da sonradan yapılan sıralama/seçim değişikliği yalnızca yeni iş
+emirlerini etkiler; devam eden işin sırası ortasından değişmez.
+
+`steps[]` alanı sonradan eklendi: eski kayıtlarda yok ve yanıtta boş dizi döner —
+bu kayıtlar `PATCH /work-orders/:id/status` akışında kalır, migration yapılmadı.
+
+`PUT /work-orders/:id/steps/:key` gövdesi adım anahtarına göre doğrulanır
+(global `ValidationPipe` yerine controller içinde `plainToInstance` + `validate`):
+
+| Adım | Gövde |
+|---|---|
+| `olcu` | `dimensions` zorunlu; `measuredAt`, `notes` opsiyonel |
+| `teklif` | boş — adım, `approvedQuoteId` doluysa tamamlanır |
+| `imalat` | `assigneeId` zorunlu (rolü `usta` ya da `owner` olan ekip üyesi); `notes` opsiyonel. Usta adı ayrıca iş emrinin üst düzey `assigneeName` alanına yazılır |
+| `teslimat` | `driverId` zorunlu (rolü `sofor` ya da `owner`); `notes` opsiyonel |
+| `montaj` | `assigneeId` zorunlu (rolü `usta` ya da `owner`); `notes` opsiyonel |
+
+Kurallar:
+
+- Kendinden **önceki tüm adımlar** `tamamlandi` değilse `400` döner.
+- Rol `:key`’e bağlıdır (`STEP_TO_ROLES`), `owner` her adımda yetkilidir.
+- Durum `updateStatus` üzerinden değil `syncStatus` semantiğiyle ilerler: asla geriye
+  gitmez, `progress` monoton artar. Son adım tamamlanınca iş emri `tamamlandi`/`100`.
+  Üretim ve sevkiyat modülleri durumu adımların önüne geçirebilir; monoton koruma
+  bunu güvenli kılar.
+- Atamada isim istemciden gelmez: `:id` doğrulanır (organizasyonda mı, `active` mi,
+  rolü adıma uygun mu) ve isim `steps[].data` içine denormalize edilir.
+- Adım gövdeleri `forbidNonWhitelisted` ile doğrulanır: eski alan gönderen istemci
+  `400` alır. Bu yüzden api ve panel birlikte deploy edilir. Eski kayıtlardaki
+  `address`, `teamName`, `customerApproved`, `deliveredAt`, `installedAt` alanları
+  migrate edilmedi; yalnızca okunur (panel timeline'ı gösterir).
+
 `sort=durum` sıralaması sunucuda `$indexOfArray` ile yapılır, böylece sayfalama bozulmaz.
 
 ### Teklifler
@@ -242,47 +286,32 @@ Kayıt yazımı başarısız olursa ana işlem bozulmaz — hata loglanır, iste
 
 ## Dosyalar (`/files`)
 
-Depolama Cloudflare R2 üzerindedir. Dosyalar **tarayıcıdan doğrudan** R2'ye yüklenir;
-API yalnızca imzalı bağlantı üretir ve yükleme sonrası kaydı doğrular.
+Depolama Cloudflare R2 üzerindedir. Tarayıcı R2'ye hiç konuşmaz: yükleme ve
+indirme Nest üzerinden akar. Yanıtlarda anahtar, imzalı URL veya bucket bilgisi
+yoktur.
 
 | Metot | Yol | Notlar |
 |---|---|---|
 | GET | `/files/status` | `{ configured: boolean }` — panel arayüzü buna bakar |
-| GET | `/files?ownerEntity=&ownerId=` | kayda bağlı dosyalar |
-| POST | `/files/upload-url` | 1. adım: imzalı PUT bağlantısı (5 dk) |
-| POST | `/files/confirm` | 2. adım: yükleme sonrası kayıt |
-| GET | `/files/:id/download-url` | imzalı GET bağlantısı (15 dk) |
+| GET | `/files?ownerEntity=&ownerId=` | kayda bağlı dosyalar (`purpose=olcu` / `untagged` isteğe bağlı) |
+| POST | `/files` | `multipart/form-data`: `file` + `ownerEntity` + `ownerId` (+ isteğe bağlı `purpose`) |
+| GET | `/files/:id/content` | içerik akışı; JWT gerekir |
 | DELETE | `/files/:id` | kayıt soft delete, R2 nesnesi gerçekten silinir |
 
 **Sınırlar:** JPEG, PNG, WEBP, HEIC, PDF; en fazla 15 MB.
-Boyut ve tür istemcinin beyanına göre değil, yükleme sonrası R2'deki nesneden
-(`HEAD`) okunarak doğrulanır.
+Tür ve boyut sunucuda doğrulanır; istemci beyanı kabul edilmez.
 
 **Nesne anahtarı:** `{organizationId}/{ownerEntity}/{ownerId}/{uuid}-{dosya-adı}`
-Anahtar sunucuda üretilir. Onay adımında sahiplik anahtarın kendisinden doğrulanır,
-bu yüzden ayrıca "bekleyen yükleme" durumu tutulmaz. `{organizationId, key}` unique —
-aynı dosya iki kez kaydedilemez.
+Ölçü adımı için dördüncü segment `olcu` olur.
+Anahtar sunucuda üretilir. `{organizationId, key}` unique — aynı dosya iki kez
+kaydedilemez.
 
 ### R2 kurulumu
 
 1. Cloudflare > R2 > bucket oluştur.
 2. **R2 > Manage API Tokens > Create API Token** → *Object Read & Write*.
 3. `.env` içine `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`.
-4. Bucket **CORS** ayarı (tarayıcı doğrudan PUT yaptığı için zorunlu):
-
-```json
-[
-  {
-    "AllowedOrigins": ["http://localhost:5173", "https://panel.imalathanem.com"],
-    "AllowedMethods": ["PUT", "GET"],
-    "AllowedHeaders": ["content-type"],
-    "MaxAgeSeconds": 3000
-  }
-]
-```
-
-5. Bucket'ı herkese açık yayınlıyorsan `R2_PUBLIC_BASE_URL` ver; vermezsen indirmeler
-imzalı bağlantıyla yapılır (önerilen).
+4. Bucket herkese kapalı kalsın. CORS gerekmez; tarayıcı R2'ye istek atmaz.
 
 `R2_ENDPOINT` yalnızca yerel geliştirmede S3 uyumlu başka bir sunucuya (MinIO gibi)
 yönlendirmek içindir. R2 sanal-host stilini desteklemediği için istemci daima
