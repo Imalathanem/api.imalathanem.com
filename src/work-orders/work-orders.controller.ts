@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -10,9 +11,12 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { ClassConstructor, plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { ObjectId } from 'mongodb';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -24,7 +28,15 @@ import { CustomerDocument } from '../customers/types/customer.types';
 import { StockService } from '../stock/stock.service';
 import { StockDocument } from '../stock/types/stock.types';
 import { STOCK_UNIT_LABELS } from '../common/stock/stock.constants';
+import {
+  PROCESS_STEPS,
+  ProcessStep,
+  STEP_TO_ROLES,
+} from '../common/process/process.constants';
+import { WorkOrderStepData } from '../common/work-order/work-order-step.constants';
 import { WorkOrderUnit } from '../common/work-order/work-order.constants';
+import { OrganizationsService } from '../organizations/organizations.service';
+import { MemberRole } from '../common/process/process.constants';
 import { UsersService } from '../users/users.service';
 import { paginate, resolvePagination } from '../common/pagination/pagination';
 import { AddNoteDto } from './dto/add-note.dto';
@@ -34,7 +46,25 @@ import { CreateWorkOrderDto } from './dto/create-work-order.dto';
 import { ListWorkOrdersDto } from './dto/list-work-orders.dto';
 import { UpdateWorkOrderStatusDto } from './dto/update-work-order-status.dto';
 import { UpdateWorkOrderDto } from './dto/update-work-order.dto';
+import { ImalatStepDto } from './dto/steps/imalat-step.dto';
+import { MontajStepDto } from './dto/steps/montaj-step.dto';
+import { OlcuStepDto } from './dto/steps/olcu-step.dto';
+import { TeklifStepDto } from './dto/steps/teklif-step.dto';
+import { TeslimatStepDto } from './dto/steps/teslimat-step.dto';
+import { UpdateWorkOrderInput } from './types/work-order.types';
 import { WorkOrdersService } from './work-orders.service';
+
+/**
+ * Adim govdesi anahtara gore degisir; class-validator'da ayrik birlesim yok.
+ * Bu yuzden global ValidationPipe yerine :key uzerinden elle dogrulanir.
+ */
+const STEP_DTOS: Record<ProcessStep, ClassConstructor<object>> = {
+  olcu: OlcuStepDto,
+  teklif: TeklifStepDto,
+  imalat: ImalatStepDto,
+  teslimat: TeslimatStepDto,
+  montaj: MontajStepDto,
+};
 
 @Controller('work-orders')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -44,6 +74,7 @@ export class WorkOrdersController {
     private readonly usersService: UsersService,
     private readonly customersService: CustomersService,
     private readonly stockService: StockService,
+    private readonly organizationsService: OrganizationsService,
   ) {}
 
   @Get()
@@ -107,29 +138,36 @@ export class WorkOrdersController {
       throw new BadRequestException('Müşteri seçin veya müşteri adı girin');
     }
 
+    // Urun acilista zorunlu degil: is emri yalnizca musteri ile acilabilir,
+    // urun/termin sonraki adimlarda girilir. Bos ad '' olarak saklanir.
     const product = await this.resolveProduct(organizationId, dto.productId);
-    const productName = product?.name ?? dto.productName?.trim();
-
-    if (!productName) {
-      throw new BadRequestException('Ürün seçin veya ürün adı girin');
-    }
+    const productName = product?.name ?? dto.productName?.trim() ?? '';
 
     // Birim acilista bos birakilabilir; yalnizca gonderildiginde dogrulanir.
     if (product && dto.unit) {
       this.assertUnitAllowed(dto.unit, product);
     }
 
+    // Adim seti ve sirasi acilista donar: Ayarlar'da sonradan yapilan
+    // degisiklik devam eden isin sirasini ortasindan degistirmesin.
+    const organization =
+      await this.organizationsService.findById(organizationId);
+
     const doc = await this.workOrdersService.create({
       organizationId,
+      // Baslik gonderilmemisse bos string saklanir: "henuz girilmedi" demek,
+      // urun adiyla ayni sozlesme.
+      title: dto.title?.trim() ?? '',
       customerId: customer?._id ?? null,
       customerName,
       productId: product?._id ?? null,
       productName,
       quantity: dto.quantity ?? null,
       unit: dto.unit ?? null,
-      dueDate: new Date(dto.dueDate),
+      dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
       assigneeName: dto.assigneeName ?? null,
       note: dto.note ?? null,
+      processSteps: organization.processSteps ?? [],
       actorName,
     });
 
@@ -168,6 +206,7 @@ export class WorkOrdersController {
       organizationId,
       workOrderId,
       {
+        title: dto.title,
         customerId: customer?._id,
         customerName: customer?.name ?? dto.customerName,
         productId: dto.productId ? product?._id : undefined,
@@ -282,6 +321,194 @@ export class WorkOrdersController {
     return this.workOrdersService.toResponse(doc);
   }
 
+  /**
+   * Adim kaydi. Rol adima bagli oldugu icin @Roles kullanilamaz:
+   * gereken rol :key parametresinden turer, owner her adimda yetkilidir.
+   */
+  @Put(':id/steps/:key')
+  async saveStep(
+    @CurrentUser() authUser: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('key') key: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    const stepKey = this.toStepKey(key);
+    this.assertStepRole(authUser.role, stepKey);
+
+    const organizationId = new ObjectId(authUser.organizationId);
+    const workOrderId = this.toObjectId(id);
+    const dto = await this.validateStepBody(stepKey, body);
+    const payload = await this.toStepPayload(organizationId, stepKey, dto);
+    const actorName = await this.resolveActorName(authUser.userId);
+
+    const doc = await this.workOrdersService.saveStep(
+      organizationId,
+      workOrderId,
+      {
+        key: stepKey,
+        data: payload.data,
+        fields: payload.fields,
+        actorName,
+      },
+    );
+
+    return this.workOrdersService.toResponse(doc);
+  }
+
+  private toStepKey(key: string): ProcessStep {
+    if (!PROCESS_STEPS.includes(key as ProcessStep)) {
+      throw new NotFoundException('Adım bulunamadı');
+    }
+
+    return key as ProcessStep;
+  }
+
+  private assertStepRole(role: string, key: ProcessStep): void {
+    if (role === 'owner') {
+      return;
+    }
+
+    if (!STEP_TO_ROLES[key].includes(role as MemberRole)) {
+      throw new ForbiddenException('Bu adımı kaydetme yetkiniz yok');
+    }
+  }
+
+  /**
+   * Adim atamasi ekipten secilir: istemci yalnizca id gonderir, ismi burada
+   * cozup steps[].data icine denormalize ederiz (liste ekranlari join yapmasin).
+   */
+  private async resolveStepMember(
+    organizationId: ObjectId,
+    memberId: string,
+    key: ProcessStep,
+  ): Promise<{ id: string; name: string }> {
+    const users = await this.usersService.findByOrganization(organizationId);
+    const member = users.find((user) => user._id.toHexString() === memberId);
+
+    if (!member || member.status !== 'active') {
+      throw new BadRequestException('Seçilen kişi ekipte bulunamadı');
+    }
+
+    if (member.role !== 'owner' && !STEP_TO_ROLES[key].includes(member.role)) {
+      throw new BadRequestException(
+        'Seçilen kişi bu adımın rolüne sahip değil',
+      );
+    }
+
+    return { id: memberId, name: member.name };
+  }
+
+  private async validateStepBody(
+    key: ProcessStep,
+    body: Record<string, unknown>,
+  ): Promise<object> {
+    // TeklifStepDto bos: class-validator 0.14 forbidUnknownValues varsayilan
+    // acik oldugu icin dogrulama metadatasi olmayan sinifi reddeder. Bu adimda
+    // beklenen govde zaten bos — fazladan alan varsa reddet, gerisini gec.
+    if (key === 'teklif') {
+      if (Object.keys(body ?? {}).length > 0) {
+        throw new BadRequestException('Teklif adımı gövde almaz');
+      }
+
+      return new TeklifStepDto();
+    }
+
+    const instance = plainToInstance(STEP_DTOS[key], body ?? {});
+    const errors = await validate(instance, {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    });
+
+    if (errors.length > 0) {
+      throw new BadRequestException(
+        errors.flatMap((error) => Object.values(error.constraints ?? {})),
+      );
+    }
+
+    return instance;
+  }
+
+  /**
+   * Adim govdesini steps[].data sekline cevirir. Uretim adimi ayrica is
+   * emrinin ust duzey assigneeName alanini gunceller.
+   */
+  private async toStepPayload(
+    organizationId: ObjectId,
+    key: ProcessStep,
+    dto: object,
+  ): Promise<{
+    data: WorkOrderStepData | null;
+    fields?: UpdateWorkOrderInput;
+  }> {
+    if (key === 'olcu') {
+      const input = dto as OlcuStepDto;
+      return {
+        data: {
+          measuredAt: input.measuredAt ? new Date(input.measuredAt) : null,
+          dimensions: input.dimensions.trim(),
+          notes: input.notes?.trim() || null,
+        },
+      };
+    }
+
+    if (key === 'teslimat') {
+      const input = dto as TeslimatStepDto;
+      const member = await this.resolveStepMember(
+        organizationId,
+        input.driverId,
+        key,
+      );
+
+      return {
+        data: {
+          driverId: member.id,
+          driverName: member.name,
+          notes: input.notes?.trim() || null,
+        },
+      };
+    }
+
+    if (key === 'montaj') {
+      const input = dto as MontajStepDto;
+      const member = await this.resolveStepMember(
+        organizationId,
+        input.assigneeId,
+        key,
+      );
+
+      return {
+        data: {
+          assigneeId: member.id,
+          assigneeName: member.name,
+          notes: input.notes?.trim() || null,
+        },
+      };
+    }
+
+    if (key === 'imalat') {
+      const input = dto as ImalatStepDto;
+      const member = await this.resolveStepMember(
+        organizationId,
+        input.assigneeId,
+        key,
+      );
+
+      // Ust duzey assigneeName da guncellenir: liste ve raporlar sorumluyu
+      // bu alandan okuyor.
+      return {
+        data: {
+          assigneeId: member.id,
+          assigneeName: member.name,
+          notes: input.notes?.trim() || null,
+        },
+        fields: { assigneeName: member.name },
+      };
+    }
+
+    // Teklif adiminin govdesi bos; onay kontrolu serviste yapilir.
+    return { data: {} };
+  }
+
   /** customerId verilmişse cariyi doğrular; müşteri tipinde olmayanı reddeder. */
   private async resolveCustomer(
     organizationId: ObjectId,
@@ -321,7 +548,14 @@ export class WorkOrdersController {
    * Is emri birimi, stok kartinda tanimli birimlerden biri olmali.
    * Eski kartlarda units alani yok — tek birim varsayilir.
    */
-  private assertUnitAllowed(unit: WorkOrderUnit, product: StockDocument): void {
+  private assertUnitAllowed(
+    unit: WorkOrderUnit,
+    product: StockDocument | undefined,
+  ): void {
+    if (!product) {
+      return;
+    }
+
     const units = product.units?.length ? product.units : [product.unit];
 
     if (!units.includes(unit)) {
