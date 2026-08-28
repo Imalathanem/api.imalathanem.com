@@ -248,6 +248,12 @@ describe('WorkOrdersController adim dogrulama', () => {
         'Ali Usta',
         'Sahip',
       ]);
+      // Uc { id, name, role } dondurur; panel <option value> id'ye baglar.
+      expect(members[0]).toEqual({
+        id: ustaId.toHexString(),
+        name: 'Ali Usta',
+        role: 'usta',
+      });
     });
 
     it('sevkiyat adiminda soforleri doner', async () => {
