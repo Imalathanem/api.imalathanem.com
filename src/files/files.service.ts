@@ -4,11 +4,15 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
-import { MongoServerError, ObjectId } from 'mongodb';
+import { Filter, MongoServerError, ObjectId } from 'mongodb';
+import { Readable } from 'stream';
 import {
   AllowedContentType,
-  ALLOWED_CONTENT_TYPES,
+  FileListPurpose,
   FileOwnerEntity,
+  FilePurpose,
+  isAllowedContentType,
+  isFilePurpose,
   MAX_FILE_BYTES,
   formatBytes,
   toSafeKeySegment,
@@ -50,29 +54,41 @@ export class FilesService {
    * Anahtar sunucuda uretilir ve organizasyon onekiyle baslar.
    * Boylece onay adiminda anahtarin sahibi anahtarin kendisinden dogrulanir;
    * ayrica bekleyen yukleme durumu tutmaya gerek kalmaz.
+   *
+   * Amac verilirse 4. parca olur: org/entity/id/olcu/uuid-ad
+   * Eski anahtarlar (amacsiz) 4 parcada kalir.
    */
   buildKey(
     organizationId: ObjectId,
     ownerEntity: FileOwnerEntity,
     ownerId: ObjectId,
     fileName: string,
+    purpose?: FilePurpose,
   ): string {
-    return [
+    const parts = [
       organizationId.toHexString(),
       ownerEntity,
       ownerId.toHexString(),
-      `${randomUUID()}-${toSafeKeySegment(fileName)}`,
-    ].join('/');
+    ];
+
+    if (purpose) {
+      parts.push(purpose);
+    }
+
+    parts.push(`${randomUUID()}-${toSafeKeySegment(fileName)}`);
+    return parts.join('/');
   }
 
   parseKey(key: string): {
     organizationId: string;
     ownerEntity: FileOwnerEntity;
     ownerId: string;
+    purpose: FilePurpose | null;
     fileName: string;
   } {
     const [organizationId, ownerEntity, ownerId, ...rest] = key.split('/');
-    const fileName = rest.join('/');
+    const purpose = rest[0] && isFilePurpose(rest[0]) ? rest[0] : null;
+    const fileName = (purpose ? rest.slice(1) : rest).join('/');
 
     if (
       !organizationId ||
@@ -90,6 +106,7 @@ export class FilesService {
       organizationId,
       ownerEntity: ownerEntity as FileOwnerEntity,
       ownerId,
+      purpose,
       fileName,
     };
   }
@@ -117,16 +134,23 @@ export class FilesService {
     organizationId: ObjectId,
     ownerEntity: FileOwnerEntity,
     ownerId: ObjectId,
+    purpose?: FileListPurpose,
   ): Promise<FileDocument[]> {
-    return this.collection()
-      .find({
-        organizationId,
-        ownerEntity,
-        ownerId,
-        deletedAt: null,
-      })
-      .sort({ createdAt: -1 })
-      .toArray();
+    const filter: Filter<FileDocument> = {
+      organizationId,
+      ownerEntity,
+      ownerId,
+      deletedAt: null,
+    };
+
+    if (purpose === 'untagged') {
+      // Mongo'da { field: null } hem null hem eksik alani tutar.
+      filter.purpose = null;
+    } else if (purpose) {
+      filter.purpose = purpose;
+    }
+
+    return this.collection().find(filter).sort({ createdAt: -1 }).toArray();
   }
 
   async findById(
@@ -152,6 +176,7 @@ export class FilesService {
       size: input.size,
       ownerEntity: input.ownerEntity,
       ownerId: input.ownerId,
+      purpose: input.purpose,
       uploadedByUserId: input.uploadedByUserId,
       uploadedByName: input.uploadedByName,
       deletedAt: null,
@@ -187,36 +212,81 @@ export class FilesService {
     return doc;
   }
 
-  /** Yuklemenin gercekten yapildigini ve sinirlar icinde oldugunu kaynagindan dogrular. */
-  async verifyUploaded(key: string): Promise<{
-    size: number;
-    contentType: AllowedContentType;
-  }> {
-    const head = await this.storageService.head(key);
-
-    if (!head) {
-      throw new BadRequestException(
-        'Dosya depoya ulaşmamış. Yüklemeyi tekrar deneyin.',
-      );
-    }
-
-    if (head.size <= 0) {
+  assertFile(mimetype: string, size: number): AllowedContentType {
+    if (size <= 0) {
       throw new BadRequestException('Boş dosya yüklenemez');
     }
 
-    if (head.size > MAX_FILE_BYTES) {
+    if (size > MAX_FILE_BYTES) {
       throw new BadRequestException(
         `Dosya en fazla ${formatBytes(MAX_FILE_BYTES)} olabilir`,
       );
     }
 
-    const contentType = head.contentType as AllowedContentType | null;
-
-    if (!contentType || !ALLOWED_CONTENT_TYPES.includes(contentType)) {
-      throw new BadRequestException('Bu dosya türü kabul edilmiyor');
+    if (!isAllowedContentType(mimetype)) {
+      throw new BadRequestException(
+        'Yalnızca JPEG, PNG, WEBP, HEIC ve PDF yüklenebilir',
+      );
     }
 
-    return { size: head.size, contentType };
+    return mimetype;
+  }
+
+  async upload(input: {
+    organizationId: ObjectId;
+    ownerEntity: FileOwnerEntity;
+    ownerId: ObjectId;
+    purpose: FilePurpose | null;
+    originalName: string;
+    mimetype: string;
+    size: number;
+    buffer: Buffer;
+    uploadedByUserId: ObjectId;
+    uploadedByName: string;
+  }): Promise<FileDocument> {
+    const contentType = this.assertFile(input.mimetype, input.size);
+    const key = this.buildKey(
+      input.organizationId,
+      input.ownerEntity,
+      input.ownerId,
+      input.originalName,
+      input.purpose ?? undefined,
+    );
+    const name = input.originalName.trim().slice(0, 255) || 'dosya';
+
+    await this.storageService.put(key, input.buffer, contentType);
+
+    try {
+      return await this.create({
+        organizationId: input.organizationId,
+        key,
+        name,
+        contentType,
+        size: input.size,
+        ownerEntity: input.ownerEntity,
+        ownerId: input.ownerId,
+        purpose: input.purpose,
+        uploadedByUserId: input.uploadedByUserId,
+        uploadedByName: input.uploadedByName,
+      });
+    } catch (error) {
+      await this.storageService.remove(key);
+      throw error;
+    }
+  }
+
+  async openStream(
+    organizationId: ObjectId,
+    id: ObjectId,
+  ): Promise<{ doc: FileDocument; body: Readable }> {
+    const doc = await this.findById(organizationId, id);
+    const body = await this.storageService.getStream(doc.key);
+
+    if (!body) {
+      throw new NotFoundException('Dosya bulunamadı');
+    }
+
+    return { doc, body };
   }
 
   toResponse(doc: FileDocument): FileResponse {
@@ -227,9 +297,9 @@ export class FilesService {
       size: doc.size,
       ownerEntity: doc.ownerEntity,
       ownerId: doc.ownerId.toHexString(),
+      purpose: doc.purpose ?? null,
       uploadedByName: doc.uploadedByName,
       createdAt: doc.createdAt.toISOString(),
-      publicUrl: this.storageService.publicUrl(doc.key),
     };
   }
 }

@@ -8,14 +8,11 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListBucketsCommand,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-
-/** Yukleme baglantisi kisa omurlu olmali: tarayici hemen kullanip biraksin. */
-export const UPLOAD_URL_TTL_SECONDS = 300;
-export const DOWNLOAD_URL_TTL_SECONDS = 900;
+import { Readable } from 'stream';
 
 export interface StorageObjectHead {
   size: number;
@@ -26,13 +23,14 @@ export interface StorageObjectHead {
  * Cloudflare R2, S3 uyumlu API konusur; AWS SDK'si oldugu gibi calisir.
  * Kimlik bilgileri yoksa servis "yapilandirilmamis" durumda kalir ve
  * dosya uclari 503 doner — uygulamanin geri kalani calismaya devam eder.
+ *
+ * Tarayici R2'ye hic konusmaz: yukleme ve indirme Nest uzerinden akar.
  */
 @Injectable()
 export class StorageService {
   private readonly logger = new Logger(StorageService.name);
   private readonly client: S3Client | null;
   private readonly bucket: string | null;
-  private readonly publicBaseUrl: string | null;
 
   constructor(private readonly configService: ConfigService) {
     const accountId = this.configService.get<string>('R2_ACCOUNT_ID');
@@ -43,8 +41,6 @@ export class StorageService {
     const bucket = this.configService.get<string>('R2_BUCKET');
 
     this.bucket = bucket ?? null;
-    this.publicBaseUrl =
-      this.configService.get<string>('R2_PUBLIC_BASE_URL') ?? null;
 
     if (!accountId || !accessKeyId || !secretAccessKey || !bucket) {
       this.client = null;
@@ -80,38 +76,39 @@ export class StorageService {
     return { client: this.client, bucket: this.bucket };
   }
 
-  /** Tarayici dosyayi dogrudan R2'ye yukler; API dosya trafigini tasimaz. */
-  async createUploadUrl(key: string, contentType: string): Promise<string> {
+  async put(key: string, body: Buffer, contentType: string): Promise<void> {
     const { client, bucket } = this.require();
-
-    return getSignedUrl(
-      client,
+    console.log('bucket', bucket);
+    console.log('bucket-list:', await client.send(new ListBucketsCommand({})));
+    await client.send(
       new PutObjectCommand({
         Bucket: bucket,
         Key: key,
+        Body: body,
         ContentType: contentType,
       }),
-      { expiresIn: UPLOAD_URL_TTL_SECONDS },
     );
   }
 
-  async createDownloadUrl(key: string, fileName: string): Promise<string> {
+  async getStream(key: string): Promise<Readable | null> {
     const { client, bucket } = this.require();
 
-    return getSignedUrl(
-      client,
-      new GetObjectCommand({
-        Bucket: bucket,
-        Key: key,
-        ResponseContentDisposition: `attachment; filename="${encodeURIComponent(
-          fileName,
-        )}"`,
-      }),
-      { expiresIn: DOWNLOAD_URL_TTL_SECONDS },
-    );
+    try {
+      const result = await client.send(
+        new GetObjectCommand({ Bucket: bucket, Key: key }),
+      );
+
+      if (!result.Body) {
+        return null;
+      }
+
+      return result.Body as Readable;
+    } catch {
+      return null;
+    }
   }
 
-  /** Yukleme sonrasi gercek boyutu kaynagindan okur; istemciye guvenilmez. */
+  /** Yukleme sonrasi gercek boyutu kaynagindan okur. */
   async head(key: string): Promise<StorageObjectHead | null> {
     const { client, bucket } = this.require();
 
@@ -138,12 +135,5 @@ export class StorageService {
       // Nesne zaten yoksa kayit silme akisini durdurmaya gerek yok.
       this.logger.warn(`R2 nesnesi silinemedi: ${key}`, error as Error);
     }
-  }
-
-  /** Bucket herkese aciksa dogrudan URL; degilse imzali baglanti kullanilir. */
-  publicUrl(key: string): string | null {
-    return this.publicBaseUrl
-      ? `${this.publicBaseUrl.replace(/\/$/, '')}/${key}`
-      : null;
   }
 }

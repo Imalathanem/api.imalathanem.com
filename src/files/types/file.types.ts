@@ -2,6 +2,7 @@ import { ObjectId } from 'mongodb';
 import {
   AllowedContentType,
   FileOwnerEntity,
+  FilePurpose,
 } from '../../common/file/file.constants';
 
 export interface FileDocument {
@@ -14,6 +15,8 @@ export interface FileDocument {
   size: number;
   ownerEntity: FileOwnerEntity;
   ownerId: ObjectId;
+  /** Yoksa veya null ise genel ek (is emri altindaki Dosyalar bolumu). */
+  purpose: FilePurpose | null;
   uploadedByUserId: ObjectId;
   uploadedByName: string;
   deletedAt: Date | null;
@@ -27,10 +30,17 @@ export interface FileResponse {
   size: number;
   ownerEntity: FileOwnerEntity;
   ownerId: string;
+  purpose: FilePurpose | null;
   uploadedByName: string;
   createdAt: string;
-  /** Bucket herkese acik degilse null; indirme icin ayri uc kullanilir. */
-  publicUrl: string | null;
+}
+
+/** Multer bellek deposunun bizim kullandigimiz alanlari; `any` yok. */
+export interface MemoryUploadedFile {
+  originalname: string;
+  mimetype: string;
+  size: number;
+  buffer: Buffer;
 }
 
 export interface CreateFileInput {
@@ -41,6 +51,7 @@ export interface CreateFileInput {
   size: number;
   ownerEntity: FileOwnerEntity;
   ownerId: ObjectId;
+  purpose: FilePurpose | null;
   uploadedByUserId: ObjectId;
   uploadedByName: string;
 }

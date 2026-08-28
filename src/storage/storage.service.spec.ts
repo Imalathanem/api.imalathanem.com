@@ -17,10 +17,20 @@ function makeConfig(values: Record<string, string | undefined>): ConfigService {
   } as unknown as ConfigService;
 }
 
+async function readStream(stream: NodeJS.ReadableStream): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+
+  for await (const chunk of stream) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+
+  return Buffer.concat(chunks);
+}
+
 /**
  * Gercek bir S3 uyumlu sunucuya karsi calisir (s3rver).
- * Imza dogrulamasi sunucu tarafinda yapildigi icin path-style/endpoint
- * yapilandirmasindaki bir hata burada patlar — R2'ye cikmadan once.
+ * Path-style/endpoint yapilandirmasindaki bir hata burada patlar —
+ * R2'ye cikmadan once.
  */
 describe('StorageService (S3 uyumlu sunucuya karsi)', () => {
   let server: S3rver;
@@ -60,32 +70,25 @@ describe('StorageService (S3 uyumlu sunucuya karsi)', () => {
     expect(storage.isConfigured()).toBe(true);
   });
 
-  it('imzali baglantiyla yukleme, okuma, silme akisi calisir', async () => {
+  it('yukleme, okuma, silme akisi calisir', async () => {
     const key = 'org1/work_order/wo1/deneme.txt';
-    const body = 'olcu notu';
+    const body = Buffer.from('olcu notu');
 
-    const uploadUrl = await storage.createUploadUrl(key, 'text/plain');
-
-    // Path-style zorunlu: bucket adi ana makine adinda degil yolda olmali.
-    expect(uploadUrl).toContain(`/${BUCKET}/${key}`);
-    expect(uploadUrl).not.toContain(`${BUCKET}.127.0.0.1`);
-
-    const put = await fetch(uploadUrl, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'text/plain' },
-      body,
-    });
-    expect(put.ok).toBe(true);
+    await storage.put(key, body, 'text/plain');
 
     const head = await storage.head(key);
     expect(head).not.toBeNull();
-    expect(head?.size).toBe(Buffer.byteLength(body));
+    expect(head?.size).toBe(body.length);
     expect(head?.contentType).toBe('text/plain');
 
-    const downloadUrl = await storage.createDownloadUrl(key, 'deneme.txt');
-    const get = await fetch(downloadUrl);
-    expect(get.status).toBe(200);
-    expect(await get.text()).toBe(body);
+    const stream = await storage.getStream(key);
+    expect(stream).not.toBeNull();
+
+    if (!stream) {
+      return;
+    }
+
+    expect((await readStream(stream)).toString()).toBe('olcu notu');
 
     await storage.remove(key);
     expect(await storage.head(key)).toBeNull();
@@ -93,26 +96,6 @@ describe('StorageService (S3 uyumlu sunucuya karsi)', () => {
 
   it('olmayan nesne icin head null doner', async () => {
     expect(await storage.head('org1/work_order/wo1/yok.txt')).toBeNull();
-  });
-
-  it('herkese acik taban adres verilmediyse publicUrl null', () => {
-    expect(storage.publicUrl('a/b.txt')).toBeNull();
-  });
-
-  it('herkese acik taban adres verilirse tam URL uretir', () => {
-    const withPublic = new StorageService(
-      makeConfig({
-        R2_ACCOUNT_ID: 'x',
-        R2_ACCESS_KEY_ID: 'x',
-        R2_SECRET_ACCESS_KEY: 'x',
-        R2_BUCKET: 'x',
-        R2_PUBLIC_BASE_URL: 'https://cdn.ornek.com/',
-      }),
-    );
-
-    expect(withPublic.publicUrl('a/b.txt')).toBe(
-      'https://cdn.ornek.com/a/b.txt',
-    );
   });
 });
 
@@ -124,8 +107,8 @@ describe('StorageService (yapilandirilmamis)', () => {
   });
 
   it('kullanildiginda anlasilir bir hata firlatir', async () => {
-    await expect(storage.createUploadUrl('k', 'text/plain')).rejects.toThrow(
-      ServiceUnavailableException,
-    );
+    await expect(
+      storage.put('k', Buffer.from('x'), 'text/plain'),
+    ).rejects.toThrow(ServiceUnavailableException);
   });
 });

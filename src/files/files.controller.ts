@@ -1,8 +1,8 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
-  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -10,22 +10,26 @@ import {
   Param,
   Post,
   Query,
+  StreamableFile,
+  UploadedFile,
+  UseFilters,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ObjectId } from 'mongodb';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { AuthenticatedUser } from '../auth/types/auth.types';
+import { MAX_FILE_BYTES } from '../common/file/file.constants';
+import { StorageService } from '../storage/storage.service';
 import { UsersService } from '../users/users.service';
-import {
-  StorageService,
-  UPLOAD_URL_TTL_SECONDS,
-} from '../storage/storage.service';
-import { ConfirmUploadDto } from './dto/confirm-upload.dto';
-import { CreateUploadUrlDto } from './dto/create-upload-url.dto';
 import { ListFilesDto } from './dto/list-files.dto';
+import { UploadFileDto } from './dto/upload-file.dto';
 import { FilesService } from './files.service';
+import { MulterExceptionFilter } from './multer-exception.filter';
+import { MemoryUploadedFile } from './types/file.types';
 
 @Controller('files')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -60,20 +64,32 @@ export class FilesController {
       organizationId,
       query.ownerEntity,
       ownerId,
+      query.purpose,
     );
 
     return docs.map((doc) => this.filesService.toResponse(doc));
   }
 
   /**
-   * 1. adim: imzali yukleme baglantisi. Tarayici dosyayi dogrudan R2'ye koyar,
-   * API dosya trafigini tasimaz.
+   * Dosya Nest uzerinden R2'ye yazilir. Tarayici bucket, anahtar veya
+   * imzali URL gormez.
    */
-  @Post('upload-url')
-  async createUploadUrl(
+  @Post()
+  @UseFilters(MulterExceptionFilter)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: MAX_FILE_BYTES, files: 1 },
+    }),
+  )
+  async upload(
     @CurrentUser() authUser: AuthenticatedUser,
-    @Body() dto: CreateUploadUrlDto,
+    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @Body() dto: UploadFileDto,
   ) {
+    if (!file) {
+      throw new BadRequestException('Dosya gerekli');
+    }
+
     const organizationId = new ObjectId(authUser.organizationId);
     const ownerId = new ObjectId(dto.ownerId);
 
@@ -83,58 +99,19 @@ export class FilesController {
       ownerId,
     );
 
-    const key = this.filesService.buildKey(
-      organizationId,
-      dto.ownerEntity,
-      ownerId,
-      dto.name,
-    );
-
-    const uploadUrl = await this.storageService.createUploadUrl(
-      key,
-      dto.contentType,
-    );
-
-    return { key, uploadUrl, expiresIn: UPLOAD_URL_TTL_SECONDS };
-  }
-
-  /**
-   * 2. adim: yukleme sonrasi kayit. Boyut ve tur istemcinin beyanindan degil,
-   * R2'deki nesneden okunur.
-   */
-  @Post('confirm')
-  async confirm(
-    @CurrentUser() authUser: AuthenticatedUser,
-    @Body() dto: ConfirmUploadDto,
-  ) {
-    const organizationId = new ObjectId(authUser.organizationId);
-    const parsed = this.filesService.parseKey(dto.key);
-
-    // Anahtar baska bir organizasyona aitse hicbir sey soylenmeden reddedilir.
-    if (parsed.organizationId !== authUser.organizationId) {
-      throw new ForbiddenException('Bu dosyaya erişiminiz yok');
-    }
-
-    const ownerId = new ObjectId(parsed.ownerId);
-    await this.filesService.assertOwnerExists(
-      organizationId,
-      parsed.ownerEntity,
-      ownerId,
-    );
-
-    const verified = await this.filesService.verifyUploaded(dto.key);
     const actor = await this.usersService.findById(
       new ObjectId(authUser.userId),
     );
 
-    const doc = await this.filesService.create({
+    const doc = await this.filesService.upload({
       organizationId,
-      key: dto.key,
-      name: this.originalName(parsed.fileName),
-      contentType: verified.contentType,
-      size: verified.size,
-      ownerEntity: parsed.ownerEntity,
+      ownerEntity: dto.ownerEntity,
       ownerId,
+      purpose: dto.purpose ?? null,
+      originalName: file.originalname,
+      mimetype: file.mimetype,
+      size: file.size,
+      buffer: file.buffer,
       uploadedByUserId: actor._id,
       uploadedByName: actor.name,
     });
@@ -142,19 +119,21 @@ export class FilesController {
     return this.filesService.toResponse(doc);
   }
 
-  @Get(':id/download-url')
-  async downloadUrl(
+  @Get(':id/content')
+  async content(
     @CurrentUser() authUser: AuthenticatedUser,
     @Param('id') id: string,
-  ) {
-    const doc = await this.filesService.findById(
+  ): Promise<StreamableFile> {
+    const { doc, body } = await this.filesService.openStream(
       new ObjectId(authUser.organizationId),
       this.toObjectId(id),
     );
 
-    const url = await this.storageService.createDownloadUrl(doc.key, doc.name);
-
-    return { url };
+    return new StreamableFile(body, {
+      type: doc.contentType,
+      disposition: this.contentDisposition(doc.name),
+      length: doc.size,
+    });
   }
 
   @Delete(':id')
@@ -169,12 +148,12 @@ export class FilesController {
     );
   }
 
-  /** Anahtardaki uuid onekini atar; kalan kismi gorunen dosya adi olur. */
-  private originalName(keySegment: string): string {
-    return keySegment.replace(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-/i,
-      '',
-    );
+  private contentDisposition(name: string): string {
+    const fallback = name
+      .replace(/[^\u0020-\u007E]/g, '_')
+      .replace(/["\\]/g, '');
+
+    return `inline; filename="${fallback || 'dosya'}"; filename*=UTF-8''${encodeURIComponent(name)}`;
   }
 
   private toObjectId(id: string): ObjectId {
