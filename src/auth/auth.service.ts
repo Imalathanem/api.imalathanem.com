@@ -1,5 +1,7 @@
 import {
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -19,6 +21,17 @@ import {
   AuthSessionResponse,
   AuthenticatedUser,
 } from './types/auth.types';
+
+/**
+ * Kayitsiz e-postada da bir hash dogrulanir; boylece yanit suresi hesabin
+ * var olup olmadigini ele vermez. Hash ilk kullanimda bir kez uretilir.
+ */
+let dummyHashPromise: Promise<string> | null = null;
+
+function getDummyHash(): Promise<string> {
+  dummyHashPromise ??= argon2.hash(randomBytes(32).toString('hex'));
+  return dummyHashPromise;
+}
 
 @Injectable()
 export class AuthService {
@@ -56,10 +69,19 @@ export class AuthService {
     const user = await this.usersService.findByEmail(dto.email);
 
     if (!user) {
+      await argon2.verify(await getDummyHash(), dto.password);
       throw new UnauthorizedException('Geçersiz e-posta veya şifre');
     }
 
-    await this.ensureActiveUser(user);
+    if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
+      const minutes = Math.ceil(
+        (user.lockedUntil.getTime() - Date.now()) / 60_000,
+      );
+      throw new HttpException(
+        `Çok fazla hatalı deneme. ${minutes} dakika sonra tekrar deneyin.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
 
     const isPasswordValid = await argon2.verify(
       user.passwordHash,
@@ -67,8 +89,16 @@ export class AuthService {
     );
 
     if (!isPasswordValid) {
+      await this.usersService.recordFailedLogin(user._id);
       throw new UnauthorizedException('Geçersiz e-posta veya şifre');
     }
+
+    if (user.failedLoginCount || user.lockedUntil) {
+      await this.usersService.resetFailedLogins(user._id);
+    }
+
+    // Hesap durumu yalnizca sifreyi bilen kisiye soylenir.
+    await this.ensureActiveUser(user);
 
     const organization = await this.organizationsService.findById(
       user.organizationId,

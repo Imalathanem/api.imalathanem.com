@@ -21,6 +21,10 @@ import {
 } from './types/user.types';
 import * as argon2 from 'argon2';
 
+/** Kilitten once izin verilen ardisik hatali giris sayisi. */
+export const MAX_FAILED_LOGINS = 5;
+export const LOGIN_LOCK_MS = 15 * 60 * 1000;
+
 @Injectable()
 export class UsersService {
   constructor(
@@ -214,6 +218,43 @@ export class UsersService {
             updatedAt: new Date(),
           },
         },
+      );
+  }
+
+  /**
+   * Sayac tek bir pipeline guncellemesiyle artar; paralel denemeler
+   * birbirini ezmez. Esige ulasinca hesap kilitlenir ve sayac sifirlanir.
+   */
+  async recordFailedLogin(userId: ObjectId): Promise<void> {
+    const next = { $add: [{ $ifNull: ['$failedLoginCount', 0] }, 1] };
+    const reached = { $gte: [next, MAX_FAILED_LOGINS] };
+
+    await this.databaseService
+      .getCatalogDb()
+      .collection<UserDocument>(USERS_COLLECTION)
+      .updateOne({ _id: userId }, [
+        {
+          $set: {
+            lockedUntil: {
+              $cond: [
+                reached,
+                { $add: ['$$NOW', LOGIN_LOCK_MS] },
+                { $ifNull: ['$lockedUntil', null] },
+              ],
+            },
+            failedLoginCount: { $cond: [reached, 0, next] },
+          },
+        },
+      ]);
+  }
+
+  async resetFailedLogins(userId: ObjectId): Promise<void> {
+    await this.databaseService
+      .getCatalogDb()
+      .collection<UserDocument>(USERS_COLLECTION)
+      .updateOne(
+        { _id: userId },
+        { $set: { failedLoginCount: 0, lockedUntil: null } },
       );
   }
 

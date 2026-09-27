@@ -15,6 +15,10 @@ export interface UserDocument {
   status: UserStatus;
   refreshTokenHash: string | null;
   refreshTokenExpiresAt: Date | null;
+  /** Kilide kadar sayilan ardisik hatali giris. Eski kayitlarda yok. */
+  failedLoginCount?: number;
+  /** Bu tarihe kadar giris kapali. Eski kayitlarda yok. */
+  lockedUntil?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
