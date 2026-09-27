@@ -1,0 +1,77 @@
+import { INestApplication } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import * as request from 'supertest';
+import { configureApp } from '../app.setup';
+import { AuthModule } from '../auth/auth.module';
+import { DatabaseModule } from '../database/database.module';
+
+/**
+ * Kimlik uclarini gercek MongoDB ve gercek modullerle ayaga kaldirir.
+ * HTTP testleri ayni kurulumu paylassin diye ayri durur.
+ */
+export async function createAuthTestApp(): Promise<{
+  app: INestApplication;
+  close: () => Promise<void>;
+}> {
+  const mongo = await MongoMemoryServer.create();
+
+  const moduleRef = await Test.createTestingModule({
+    imports: [
+      ConfigModule.forRoot({
+        isGlobal: true,
+        ignoreEnvFile: true,
+        ignoreEnvVars: true,
+        load: [
+          () => ({
+            MONGODB_URI: mongo.getUri(),
+            MONGODB_CATALOG_DB: 'test',
+            JWT_ACCESS_SECRET: 'test-access-secret',
+            NODE_ENV: 'test',
+          }),
+        ],
+      }),
+      DatabaseModule,
+      AuthModule,
+    ],
+  }).compile();
+
+  const app = moduleRef.createNestApplication();
+  configureApp(app);
+  await app.init();
+
+  return {
+    app,
+    close: async () => {
+      await app.close();
+      await mongo.stop();
+    },
+  };
+}
+
+let counter = 0;
+
+/** Yeni firma + sahip; e-posta her cagrida benzersiz. */
+export async function registerOwner(
+  app: INestApplication,
+  headers: Record<string, string> = {},
+): Promise<{ response: request.Response; email: string; password: string }> {
+  counter += 1;
+  const email = `sahip${counter}-${Date.now()}@ornek.com`;
+  const password = 'Sifre1234';
+
+  const response = await request(app.getHttpServer())
+    .post('/auth/register')
+    .set(headers)
+    .send({
+      organizationName: `Atolye ${counter}`,
+      name: 'Ali Usta',
+      email,
+      phone: '5551112233',
+      password,
+    })
+    .expect(201);
+
+  return { response, email, password };
+}

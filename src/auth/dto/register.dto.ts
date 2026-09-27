@@ -4,9 +4,8 @@ import {
   IsString,
   Matches,
   MaxLength,
-  MinLength,
 } from 'class-validator';
-import { PASSWORD_MAX_LENGTH } from './password.constants';
+import { IsNewPassword } from './password.constants';
 
 export class RegisterDto {
   @IsString()
@@ -30,13 +29,6 @@ export class RegisterDto {
   })
   phone!: string;
 
-  @IsString()
-  @MinLength(8, { message: 'Şifre en az 8 karakter olmalıdır' })
-  @MaxLength(PASSWORD_MAX_LENGTH, {
-    message: `Şifre en fazla ${PASSWORD_MAX_LENGTH} karakter olabilir`,
-  })
-  @Matches(/^(?=.*[A-Za-z])(?=.*\d).+$/, {
-    message: 'Şifre en az bir harf ve bir rakam içermelidir',
-  })
+  @IsNewPassword()
   password!: string;
 }

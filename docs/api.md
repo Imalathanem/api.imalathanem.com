@@ -40,7 +40,7 @@ vardır; eşzamanlı yazmada çakışan istek yeniden dener.
 | `POST/PATCH /production`, `PATCH /production/:id/status` | `owner`, `usta` |
 | `POST/PATCH /shipping`, `PATCH /shipping/:id/status` | `owner`, `sofor` |
 | Tüm `DELETE` uçları | `owner` |
-| `GET /users`, `POST /users`, `PATCH /users/:id` | `owner` |
+| `GET /users`, `POST /users`, `PATCH /users/:id`, `PATCH /users/:id/password` | `owner` |
 
 Panel tarafındaki karşılığı `panel/src/lib/permissions.ts`; iki taraf birebir eşleşir.
 
@@ -56,6 +56,7 @@ Panel tarafındaki karşılığı `panel/src/lib/permissions.ts`; iki taraf bire
 | GET | `/auth/sessions` | Açık oturumlar (cihazlar); `current` mevcut olanı işaretler |
 | DELETE | `/auth/sessions/:id` | Kendi oturumlarından birini kapatır |
 | POST | `/auth/sessions/revoke-others` | Mevcut oturum dışındakileri kapatır |
+| POST | `/auth/change-password` | `{ currentPassword, newPassword }`; diğer cihazlar kapanır. Yanlış mevcut şifre 400 |
 
 **Oturumlar.** Her giriş `sessions` koleksiyonunda bir kayıt açar (cihaz başına).
 Refresh token tarayıcıda yalnızca `httpOnly; SameSite=Strict` çerezde durur

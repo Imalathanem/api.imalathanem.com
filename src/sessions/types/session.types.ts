@@ -1,6 +1,7 @@
 import { ObjectId } from 'mongodb';
 
-export type SessionRevokeReason = 'logout' | 'user' | 'reuse' | 'disabled';
+export type SessionRevokeReason =
+  'logout' | 'user' | 'reuse' | 'disabled' | 'password';
 
 /**
  * Cihaz basina bir oturum. Refresh tokenin kendisi saklanmaz; yalnizca

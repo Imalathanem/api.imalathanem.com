@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   NotFoundException,
   Param,
   Patch,
@@ -14,6 +15,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OwnerGuard } from '../auth/guards/owner.guard';
 import { AuthenticatedUser } from '../auth/types/auth.types';
 import { CreateMemberDto } from './dto/create-member.dto';
+import { SetMemberPasswordDto } from './dto/set-member-password.dto';
 import { UpdateMemberDto } from './dto/update-member.dto';
 import { UsersService } from './users.service';
 
@@ -62,5 +64,25 @@ export class UsersController {
     );
 
     return this.usersService.toResponse(user);
+  }
+
+  /** Sifresini unutan uyeye sahip yeni sifre verir. */
+  @Patch(':id/password')
+  @HttpCode(204)
+  async setPassword(
+    @CurrentUser() authUser: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: SetMemberPasswordDto,
+  ): Promise<void> {
+    if (!ObjectId.isValid(id)) {
+      throw new NotFoundException('Kullanıcı bulunamadı');
+    }
+
+    await this.usersService.resetMemberPassword(
+      new ObjectId(authUser.organizationId),
+      new ObjectId(id),
+      new ObjectId(authUser.userId),
+      dto.password,
+    );
   }
 }

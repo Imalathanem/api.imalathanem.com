@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   HttpException,
   HttpStatus,
@@ -151,6 +152,34 @@ export class AuthService {
     if (refreshToken) {
       await this.sessionsService.revokeByToken(refreshToken);
     }
+  }
+
+  /**
+   * Mevcut sifre yanlissa 400 (401 degil): panel 401'de oturumu yenilemeye
+   * calisir, bu bir oturum sorunu degil. Degisince diger cihazlar kapanir.
+   */
+  async changePassword(
+    authUser: AuthenticatedUser,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<void> {
+    const userId = new ObjectId(authUser.userId);
+    const user = await this.usersService.findById(userId);
+
+    if (!(await argon2.verify(user.passwordHash, currentPassword))) {
+      throw new BadRequestException('Mevcut şifre hatalı');
+    }
+
+    if (currentPassword === newPassword) {
+      throw new BadRequestException('Yeni şifre mevcut şifreden farklı olmalı');
+    }
+
+    await this.usersService.setPassword(userId, newPassword);
+    await this.sessionsService.revokeAll(
+      userId,
+      new ObjectId(authUser.sessionId),
+      'password',
+    );
   }
 
   async getProfile(authUser: AuthenticatedUser) {

@@ -206,6 +206,52 @@ export class UsersService {
     return result;
   }
 
+  /** Yeni sifre; hatali deneme sayaci ve kilit de temizlenir. */
+  async setPassword(userId: ObjectId, password: string): Promise<void> {
+    const passwordHash = await argon2.hash(password);
+
+    await this.databaseService
+      .getCatalogDb()
+      .collection<UserDocument>(USERS_COLLECTION)
+      .updateOne(
+        { _id: userId },
+        {
+          $set: {
+            passwordHash,
+            failedLoginCount: 0,
+            lockedUntil: null,
+            updatedAt: new Date(),
+          },
+        },
+      );
+  }
+
+  /**
+   * Sahip, sifresini unutan uyeye yeni sifre verir (e-posta gerekmez).
+   * Uyenin acik oturumlari kapanir; yeni sifreyle tekrar girer.
+   */
+  async resetMemberPassword(
+    organizationId: ObjectId,
+    userId: ObjectId,
+    actorUserId: ObjectId,
+    password: string,
+  ): Promise<void> {
+    if (userId.equals(actorUserId)) {
+      throw new BadRequestException(
+        'Kendi şifrenizi Güvenlik sayfasından değiştirin',
+      );
+    }
+
+    const user = await this.findById(userId);
+
+    if (!user.organizationId.equals(organizationId)) {
+      throw new NotFoundException('Kullanıcı bulunamadı');
+    }
+
+    await this.setPassword(userId, password);
+    await this.sessionsService.revokeAll(userId, undefined, 'password');
+  }
+
   /**
    * Sayac tek bir pipeline guncellemesiyle artar; paralel denemeler
    * birbirini ezmez. Esige ulasinca hesap kilitlenir ve sayac sifirlanir.
