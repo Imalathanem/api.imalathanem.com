@@ -1,10 +1,11 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Filter, MongoServerError, ObjectId } from 'mongodb';
 import { resolvePagination } from '../common/pagination/pagination';
-import {
-  DEFAULT_CURRENCY,
-  resolveCurrency,
-} from '../common/customer/customer.constants';
+import { resolveCurrency } from '../common/customer/customer.constants';
 import { DatabaseService } from '../database/database.service';
 import { LedgerService } from '../ledger/ledger.service';
 import { CUSTOMERS_COLLECTION } from './documents/customer.document';

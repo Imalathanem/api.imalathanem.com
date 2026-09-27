@@ -2,7 +2,6 @@ import {
   assertOlcuLineValid,
   normalizeOlcuLine,
   olcuLineMeasure,
-  olcuLineTotal,
   sumOlcuLines,
 } from './olcu-line.utils';
 

@@ -1,9 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Db, ObjectId } from 'mongodb';
-import {
-  Currency,
-  resolveCurrency,
-} from '../common/customer/customer.constants';
+import { resolveCurrency } from '../common/customer/customer.constants';
 import { PRODUCTION_STATUSES } from '../common/production/production.constants';
 import { SHIPMENT_STATUSES } from '../common/shipping/shipping.constants';
 import { WORK_ORDER_STATUSES } from '../common/work-order/work-order.constants';
