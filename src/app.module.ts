@@ -6,7 +6,9 @@ import { AuditInterceptor } from './audit/audit.interceptor';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { CustomersModule } from './customers/customers.module';
+import { validateEnv } from './config/env.validation';
 import { FilesModule } from './files/files.module';
+import { HealthController } from './health/health.controller';
 import { DatabaseModule } from './database/database.module';
 import { LedgerModule } from './ledger/ledger.module';
 import { OrganizationsModule } from './organizations/organizations.module';
@@ -22,6 +24,7 @@ import { WorkOrdersModule } from './work-orders/work-orders.module';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      validate: validateEnv,
     }),
     ThrottlerModule.forRoot([
       {
@@ -44,6 +47,7 @@ import { WorkOrdersModule } from './work-orders/work-orders.module';
     ReportsModule,
     FilesModule,
   ],
+  controllers: [HealthController],
   providers: [
     {
       provide: APP_GUARD,

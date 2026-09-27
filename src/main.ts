@@ -8,6 +8,8 @@ async function bootstrap() {
   const configService = app.get(ConfigService);
 
   configureApp(app);
+  // SIGTERM'de (deploy, yeniden baslatma) acik baglantilar duzgun kapansin.
+  app.enableShutdownHooks();
 
   await app.listen(configService.get<number>('PORT') ?? 3000);
 }

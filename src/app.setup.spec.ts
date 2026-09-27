@@ -1,15 +1,21 @@
-import { INestApplication } from '@nestjs/common';
+import { Controller, Get, INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
-import { AppController } from './app.controller';
-import { AppService } from './app.service';
 import { configureApp } from './app.setup';
 
 /**
  * Uygulama kurulumu: guvenlik basliklari her ortamda, Swagger yalnizca
  * gelistirmede. Production'da API haritasi disariya acilmamali.
  */
+@Controller()
+class PingController {
+  @Get()
+  ping() {
+    return 'ok';
+  }
+}
+
 describe('configureApp', () => {
   jest.setTimeout(30_000);
 
@@ -24,8 +30,7 @@ describe('configureApp', () => {
           load: [() => env],
         }),
       ],
-      controllers: [AppController],
-      providers: [AppService],
+      controllers: [PingController],
     }).compile();
 
     const app = moduleRef.createNestApplication();
