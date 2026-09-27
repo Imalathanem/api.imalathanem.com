@@ -49,6 +49,7 @@ describe('WorkOrdersController adim dogrulama', () => {
 
   const authUser = (role: AuthenticatedUser['role']): AuthenticatedUser => ({
     userId: new ObjectId().toHexString(),
+    sessionId: new ObjectId().toHexString(),
     organizationId: organizationId.toHexString(),
     role,
   });

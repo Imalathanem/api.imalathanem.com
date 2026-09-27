@@ -13,8 +13,6 @@ export interface UserDocument {
   phone: string;
   role: UserRole;
   status: UserStatus;
-  refreshTokenHash: string | null;
-  refreshTokenExpiresAt: Date | null;
   /** Kilide kadar sayilan ardisik hatali giris. Eski kayitlarda yok. */
   failedLoginCount?: number;
   /** Bu tarihe kadar giris kapali. Eski kayitlarda yok. */

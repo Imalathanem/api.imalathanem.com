@@ -12,6 +12,8 @@ import { randomBytes } from 'crypto';
 import { ObjectId } from 'mongodb';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { OrganizationDocument } from '../organizations/types/organization.types';
+import { SessionsService } from '../sessions/sessions.service';
+import { SessionMeta } from '../sessions/types/session.types';
 import { UserDocument } from '../users/types/user.types';
 import { UsersService } from '../users/users.service';
 import { LoginDto } from './dto/login.dto';
@@ -40,9 +42,13 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly usersService: UsersService,
     private readonly organizationsService: OrganizationsService,
+    private readonly sessionsService: SessionsService,
   ) {}
 
-  async register(dto: RegisterDto): Promise<AuthSessionResponse> {
+  async register(
+    dto: RegisterDto,
+    meta: SessionMeta,
+  ): Promise<AuthSessionResponse> {
     const passwordHash = await argon2.hash(dto.password);
     const organization = await this.organizationsService.create(
       dto.organizationName,
@@ -58,14 +64,14 @@ export class AuthService {
         role: 'owner',
       });
 
-      return this.buildSessionResponse(user, organization);
+      return this.startSession(user, organization, meta);
     } catch (error) {
       await this.organizationsService.deleteById(organization._id);
       throw error;
     }
   }
 
-  async login(dto: LoginDto): Promise<AuthSessionResponse> {
+  async login(dto: LoginDto, meta: SessionMeta): Promise<AuthSessionResponse> {
     const user = await this.usersService.findByEmail(dto.email);
 
     if (!user) {
@@ -108,31 +114,21 @@ export class AuthService {
       throw new ForbiddenException('Firma hesabı devre dışı');
     }
 
-    return this.buildSessionResponse(user, organization);
+    return this.startSession(user, organization, meta);
   }
 
-  async refresh(refreshToken: string): Promise<AuthSessionResponse> {
-    const userId = this.parseRefreshToken(refreshToken);
-    const user = await this.usersService.findById(userId);
+  /** Refresh token doner; eski token bir daha kullanilamaz. */
+  async refresh(
+    refreshToken: string,
+    meta: SessionMeta,
+  ): Promise<AuthSessionResponse> {
+    const { session, token } = await this.sessionsService.rotate(
+      refreshToken,
+      meta,
+    );
+    const user = await this.usersService.findById(session.userId);
 
     await this.ensureActiveUser(user);
-
-    if (!user.refreshTokenHash || !user.refreshTokenExpiresAt) {
-      throw new UnauthorizedException('Geçersiz veya süresi dolmuş oturum');
-    }
-
-    if (user.refreshTokenExpiresAt.getTime() < Date.now()) {
-      throw new UnauthorizedException('Geçersiz veya süresi dolmuş oturum');
-    }
-
-    const isRefreshTokenValid = await argon2.verify(
-      user.refreshTokenHash,
-      refreshToken,
-    );
-
-    if (!isRefreshTokenValid) {
-      throw new UnauthorizedException('Geçersiz veya süresi dolmuş oturum');
-    }
 
     const organization = await this.organizationsService.findById(
       user.organizationId,
@@ -142,30 +138,18 @@ export class AuthService {
       throw new ForbiddenException('Firma hesabı devre dışı');
     }
 
-    return this.buildSessionResponse(user, organization);
+    return {
+      user: this.usersService.toResponse(user),
+      organization: this.organizationsService.toResponse(organization),
+      accessToken: this.createAccessToken(user, session._id),
+      refreshToken: token,
+    };
   }
 
-  async logout(refreshToken: string): Promise<void> {
-    try {
-      const userId = this.parseRefreshToken(refreshToken);
-      const user = await this.usersService.findById(userId);
-
-      if (!user.refreshTokenHash) {
-        return;
-      }
-
-      const isRefreshTokenValid = await argon2.verify(
-        user.refreshTokenHash,
-        refreshToken,
-      );
-
-      if (!isRefreshTokenValid) {
-        return;
-      }
-
-      await this.usersService.updateRefreshToken(user._id, null, null);
-    } catch {
-      return;
+  /** Cikis her zaman basarili gorunur; gecersiz token sessizce yok sayilir. */
+  async logout(refreshToken: string | undefined): Promise<void> {
+    if (refreshToken) {
+      await this.sessionsService.revokeByToken(refreshToken);
     }
   }
 
@@ -189,24 +173,25 @@ export class AuthService {
     };
   }
 
-  private async buildSessionResponse(
+  private async startSession(
     user: UserDocument,
     organization: OrganizationDocument,
+    meta: SessionMeta,
   ): Promise<AuthSessionResponse> {
-    const accessToken = this.createAccessToken(user);
-    const refreshToken = await this.createRefreshToken(user);
+    const { session, token } = await this.sessionsService.create(user, meta);
 
     return {
       user: this.usersService.toResponse(user),
       organization: this.organizationsService.toResponse(organization),
-      accessToken,
-      refreshToken,
+      accessToken: this.createAccessToken(user, session._id),
+      refreshToken: token,
     };
   }
 
-  private createAccessToken(user: UserDocument): string {
+  private createAccessToken(user: UserDocument, sessionId: ObjectId): string {
     const payload: AccessTokenPayload = {
       sub: user._id.toHexString(),
+      sid: sessionId.toHexString(),
       organizationId: user.organizationId.toHexString(),
       role: user.role,
     };
@@ -218,42 +203,6 @@ export class AuthService {
       secret: this.configService.getOrThrow<string>('JWT_ACCESS_SECRET'),
       expiresIn,
     });
-  }
-
-  private async createRefreshToken(user: UserDocument): Promise<string> {
-    const refreshToken = `${user._id.toHexString()}.${randomBytes(32).toString('hex')}`;
-    const refreshTokenHash = await argon2.hash(refreshToken);
-    const refreshTokenExpiresAt = this.getRefreshTokenExpiryDate();
-
-    await this.usersService.updateRefreshToken(
-      user._id,
-      refreshTokenHash,
-      refreshTokenExpiresAt,
-    );
-
-    return refreshToken;
-  }
-
-  private parseRefreshToken(refreshToken: string): ObjectId {
-    const [userId] = refreshToken.split('.');
-
-    if (!userId || !ObjectId.isValid(userId)) {
-      throw new UnauthorizedException('Geçersiz veya süresi dolmuş oturum');
-    }
-
-    return new ObjectId(userId);
-  }
-
-  private getRefreshTokenExpiryDate(): Date {
-    const expiresIn =
-      this.configService.get<string>('JWT_REFRESH_EXPIRES') ?? '7d';
-    const days = Number.parseInt(expiresIn.replace('d', ''), 10);
-
-    if (Number.isNaN(days)) {
-      return new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-    }
-
-    return new Date(Date.now() + days * 24 * 60 * 60 * 1000);
   }
 
   private async ensureActiveUser(user: UserDocument): Promise<void> {

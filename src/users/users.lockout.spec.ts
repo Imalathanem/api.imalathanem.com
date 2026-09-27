@@ -2,6 +2,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { Db, MongoClient, ObjectId } from 'mongodb';
 import { DatabaseService } from '../database/database.service';
 import { OrganizationsService } from '../organizations/organizations.service';
+import { SessionsService } from '../sessions/sessions.service';
 import { USERS_COLLECTION } from './documents/user.document';
 import { UserDocument } from './types/user.types';
 import {
@@ -30,6 +31,7 @@ describe('UsersService hatali giris kilidi', () => {
     service = new UsersService(
       { getCatalogDb: () => db } as unknown as DatabaseService,
       {} as OrganizationsService,
+      {} as SessionsService,
     );
   });
 

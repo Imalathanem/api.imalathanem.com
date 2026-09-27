@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ObjectId } from 'mongodb';
+import { SessionsService } from '../../sessions/sessions.service';
 import { UsersService } from '../../users/users.service';
 import { AccessTokenPayload, AuthenticatedUser } from '../types/auth.types';
 
@@ -11,6 +12,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
     configService: ConfigService,
     private readonly usersService: UsersService,
+    private readonly sessionsService: SessionsService,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -20,11 +22,25 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: AccessTokenPayload): Promise<AuthenticatedUser> {
-    if (!payload.sub || !ObjectId.isValid(payload.sub)) {
+    if (
+      !payload.sub ||
+      !ObjectId.isValid(payload.sub) ||
+      !payload.sid ||
+      !ObjectId.isValid(payload.sid)
+    ) {
       throw new UnauthorizedException('Geçersiz erişim tokenı');
     }
 
-    const user = await this.usersService.findById(new ObjectId(payload.sub));
+    const userId = new ObjectId(payload.sub);
+
+    // Iptal edilen oturumun access tokeni suresini beklemeden duser.
+    if (
+      !(await this.sessionsService.isActive(new ObjectId(payload.sid), userId))
+    ) {
+      throw new UnauthorizedException('Oturum sonlandırılmış');
+    }
+
+    const user = await this.usersService.findById(userId);
 
     if (user.status === 'disabled') {
       throw new UnauthorizedException('Kullanıcı hesabı devre dışı');
@@ -32,6 +48,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
     return {
       userId: user._id.toHexString(),
+      sessionId: payload.sid,
       organizationId: user.organizationId.toHexString(),
       role: user.role,
     };

@@ -1,6 +1,7 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import * as cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 
 /**
@@ -10,6 +11,19 @@ import helmet from 'helmet';
 export function configureApp(app: INestApplication): void {
   const configService = app.get(ConfigService);
   const isProduction = configService.get<string>('NODE_ENV') === 'production';
+
+  // Ters vekil (nginx vb.) arkasinda gercek istemci IP'si: oturum listesi ve
+  // istek sinirlayici icin. Ornek: TRUST_PROXY=1 (tek vekil).
+  const trustProxy = configService.get<string>('TRUST_PROXY');
+  if (trustProxy) {
+    const hops = Number(trustProxy);
+    app
+      .getHttpAdapter()
+      .getInstance()
+      .set('trust proxy', Number.isNaN(hops) ? trustProxy : hops);
+  }
+
+  app.use(cookieParser());
 
   // Yalnizca JSON donen bir API: CSP en kisitli haliyle yeterli.
   // Swagger arayuzu satir ici betik kullandigi icin gelistirmede CSP kapali.

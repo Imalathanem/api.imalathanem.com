@@ -9,6 +9,7 @@ import { ObjectId } from 'mongodb';
 import { getAvailableRoles } from '../common/process/process.constants';
 import { DatabaseService } from '../database/database.service';
 import { OrganizationsService } from '../organizations/organizations.service';
+import { SessionsService } from '../sessions/sessions.service';
 import { USERS_COLLECTION } from './documents/user.document';
 import { CreateMemberDto } from './dto/create-member.dto';
 import { UpdateMemberDto } from './dto/update-member.dto';
@@ -30,6 +31,7 @@ export class UsersService {
   constructor(
     private readonly databaseService: DatabaseService,
     private readonly organizationsService: OrganizationsService,
+    private readonly sessionsService: SessionsService,
   ) {}
 
   async create(input: CreateUserInput): Promise<UserDocument> {
@@ -50,8 +52,6 @@ export class UsersService {
       phone: input.phone.trim(),
       role: input.role,
       status: 'active',
-      refreshTokenHash: null,
-      refreshTokenExpiresAt: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -198,27 +198,12 @@ export class UsersService {
       throw new NotFoundException('Kullanıcı bulunamadı');
     }
 
-    return result;
-  }
+    // Pasife alinan uye acik cihazlarinda da hemen duser.
+    if (dto.status === 'disabled') {
+      await this.sessionsService.revokeAll(userId, undefined, 'disabled');
+    }
 
-  async updateRefreshToken(
-    userId: ObjectId,
-    refreshTokenHash: string | null,
-    refreshTokenExpiresAt: Date | null,
-  ): Promise<void> {
-    await this.databaseService
-      .getCatalogDb()
-      .collection<UserDocument>(USERS_COLLECTION)
-      .updateOne(
-        { _id: userId },
-        {
-          $set: {
-            refreshTokenHash,
-            refreshTokenExpiresAt,
-            updatedAt: new Date(),
-          },
-        },
-      );
+    return result;
   }
 
   /**

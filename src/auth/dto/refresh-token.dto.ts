@@ -1,7 +1,9 @@
-import { IsNotEmpty, IsString } from 'class-validator';
+import { IsOptional, IsString, MaxLength } from 'class-validator';
 
+/** Yalnizca mobil istemci govdede gonderir; tarayici cerez kullanir. */
 export class RefreshTokenDto {
+  @IsOptional()
   @IsString()
-  @IsNotEmpty({ message: 'Refresh token zorunludur' })
-  refreshToken!: string;
+  @MaxLength(200)
+  refreshToken?: string;
 }

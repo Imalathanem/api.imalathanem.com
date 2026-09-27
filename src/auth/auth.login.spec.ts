@@ -9,6 +9,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import { ObjectId } from 'mongodb';
 import { OrganizationsService } from '../organizations/organizations.service';
+import { SessionsService } from '../sessions/sessions.service';
 import { UserDocument } from '../users/types/user.types';
 import { UsersService } from '../users/users.service';
 import { AuthService } from './auth.service';
@@ -22,16 +23,13 @@ describe('AuthService giris', () => {
   jest.setTimeout(30_000);
 
   const PASSWORD = 'Dogru1234';
+  const meta = { userAgent: 'jest', ip: '127.0.0.1' };
   let passwordHash: string;
 
   let usersService: jest.Mocked<
     Pick<
       UsersService,
-      | 'findByEmail'
-      | 'updateRefreshToken'
-      | 'toResponse'
-      | 'recordFailedLogin'
-      | 'resetFailedLogins'
+      'findByEmail' | 'toResponse' | 'recordFailedLogin' | 'resetFailedLogins'
     >
   >;
   let service: AuthService;
@@ -45,8 +43,6 @@ describe('AuthService giris', () => {
     phone: '5551112233',
     role: 'owner',
     status: 'active',
-    refreshTokenHash: null,
-    refreshTokenExpiresAt: null,
     failedLoginCount: 0,
     lockedUntil: null,
     createdAt: new Date(),
@@ -61,7 +57,6 @@ describe('AuthService giris', () => {
   beforeEach(() => {
     usersService = {
       findByEmail: jest.fn(),
-      updateRefreshToken: jest.fn().mockResolvedValue(undefined),
       toResponse: jest.fn().mockReturnValue({}),
       recordFailedLogin: jest.fn().mockResolvedValue(undefined),
       resetFailedLogins: jest.fn().mockResolvedValue(undefined),
@@ -77,6 +72,12 @@ describe('AuthService giris', () => {
       new JwtService(),
       usersService as unknown as UsersService,
       organizationsService as unknown as OrganizationsService,
+      {
+        create: jest.fn().mockResolvedValue({
+          session: { _id: new ObjectId() },
+          token: 'sid.secret',
+        }),
+      } as unknown as SessionsService,
     );
   });
 
@@ -89,7 +90,7 @@ describe('AuthService giris', () => {
     const verify = jest.spyOn(argon2, 'verify');
 
     await expect(
-      service.login({ email: 'yok@ornek.com', password: PASSWORD }),
+      service.login({ email: 'yok@ornek.com', password: PASSWORD }, meta),
     ).rejects.toBeInstanceOf(UnauthorizedException);
     expect(verify).toHaveBeenCalledTimes(1);
   });
@@ -100,7 +101,7 @@ describe('AuthService giris', () => {
     );
 
     await expect(
-      service.login({ email: 'ali@ornek.com', password: 'Yanlis1234' }),
+      service.login({ email: 'ali@ornek.com', password: 'Yanlis1234' }, meta),
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
@@ -110,7 +111,7 @@ describe('AuthService giris', () => {
     );
 
     await expect(
-      service.login({ email: 'ali@ornek.com', password: PASSWORD }),
+      service.login({ email: 'ali@ornek.com', password: PASSWORD }, meta),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
@@ -119,7 +120,7 @@ describe('AuthService giris', () => {
     usersService.findByEmail.mockResolvedValue(user);
 
     await expect(
-      service.login({ email: 'ali@ornek.com', password: 'Yanlis1234' }),
+      service.login({ email: 'ali@ornek.com', password: 'Yanlis1234' }, meta),
     ).rejects.toBeInstanceOf(UnauthorizedException);
     expect(usersService.recordFailedLogin).toHaveBeenCalledWith(user._id);
   });
@@ -131,7 +132,7 @@ describe('AuthService giris', () => {
     const verify = jest.spyOn(argon2, 'verify');
 
     const error = await service
-      .login({ email: 'ali@ornek.com', password: PASSWORD })
+      .login({ email: 'ali@ornek.com', password: PASSWORD }, meta)
       .catch((caught: unknown) => caught);
 
     expect(error).toBeInstanceOf(HttpException);
@@ -147,7 +148,7 @@ describe('AuthService giris', () => {
     );
 
     await expect(
-      service.login({ email: 'ali@ornek.com', password: PASSWORD }),
+      service.login({ email: 'ali@ornek.com', password: PASSWORD }, meta),
     ).resolves.toHaveProperty('accessToken');
   });
 
@@ -155,7 +156,7 @@ describe('AuthService giris', () => {
     const user = buildUser({ failedLoginCount: 3 });
     usersService.findByEmail.mockResolvedValue(user);
 
-    await service.login({ email: 'ali@ornek.com', password: PASSWORD });
+    await service.login({ email: 'ali@ornek.com', password: PASSWORD }, meta);
 
     expect(usersService.resetFailedLogins).toHaveBeenCalledWith(user._id);
   });

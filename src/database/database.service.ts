@@ -106,5 +106,12 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     await this.catalogDb
       .collection('ledger_entries')
       .createIndex({ organizationId: 1, id: 1 }, { unique: true });
+    await this.catalogDb
+      .collection('sessions')
+      .createIndex({ userId: 1, revokedAt: 1, lastUsedAt: -1 });
+    // Suresi dolan oturumlar kendiliginden silinir.
+    await this.catalogDb
+      .collection('sessions')
+      .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
   }
 }

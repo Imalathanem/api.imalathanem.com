@@ -49,9 +49,27 @@ Panel tarafındaki karşılığı `panel/src/lib/permissions.ts`; iki taraf bire
 | Metot | Yol | Açıklama |
 |---|---|---|
 | POST | `/auth/register` | Organizasyon + sahip kullanıcı oluşturur |
-| POST | `/auth/login` | `{ accessToken, refreshToken, ... }` |
-| POST | `/auth/refresh` | Refresh token ile yeni oturum |
-| POST | `/auth/logout` | Refresh token'ı geçersiz kılar |
+| POST | `/auth/login` | `{ accessToken, user, organization }` + refresh çerezi |
+| POST | `/auth/refresh` | Refresh çereziyle yeni access token; çerez yenilenir |
+| POST | `/auth/logout` | Oturumu kapatır, çerezi siler |
+| GET | `/auth/me` | Profil |
+| GET | `/auth/sessions` | Açık oturumlar (cihazlar); `current` mevcut olanı işaretler |
+| DELETE | `/auth/sessions/:id` | Kendi oturumlarından birini kapatır |
+| POST | `/auth/sessions/revoke-others` | Mevcut oturum dışındakileri kapatır |
+
+**Oturumlar.** Her giriş `sessions` koleksiyonunda bir kayıt açar (cihaz başına).
+Refresh token tarayıcıda yalnızca `httpOnly; SameSite=Strict` çerezde durur
+(`imalathanem_rt`), yanıt gövdesine yazılmaz. Her yenilemede token döner;
+eski token 30 saniyelik tolerans dışında tekrar gelirse oturum iptal edilir
+(çalınmış token belirtisi). Access token `sid` taşır: iptal edilen oturumun
+access tokenı süresini beklemeden düşer. Oturum 7 gün hareketsizlikte, en geç
+30 günde kapanır. Pasife alınan üyenin tüm oturumları kapanır.
+
+**Mobil istemci** çerez tutmaz: `X-Auth-Transport: body` başlığı gönderirse
+refresh token gövdede döner; `refresh`/`logout` isteklerinde `{ refreshToken }`
+gövdeden okunur.
+
+**Giriş kilidi.** Aynı hesaba 5 ardışık hatalı şifre 15 dakika kilit (429).
 
 ## Cari (`/customers`)
 
