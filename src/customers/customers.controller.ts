@@ -13,6 +13,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ObjectId } from 'mongodb';
+import { DEFAULT_CURRENCY } from '../common/customer/customer.constants';
 import { paginate, resolvePagination } from '../common/pagination/pagination';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
