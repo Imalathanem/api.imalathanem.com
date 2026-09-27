@@ -13,6 +13,14 @@ import { ReportsService } from './reports.service';
 export class ReportsController {
   constructor(private readonly reportsService: ReportsService) {}
 
+  /** Geciken is ve kritik stok; mali veri yok, tum rollere acik. */
+  @Get('operations')
+  async operations(@CurrentUser() authUser: AuthenticatedUser) {
+    return this.reportsService.getOperations(
+      new ObjectId(authUser.organizationId),
+    );
+  }
+
   /** Mali ozet: ciro ve alacak usta/sofor rolune acik degil. */
   @Get('summary')
   @Roles('owner', 'teklif')

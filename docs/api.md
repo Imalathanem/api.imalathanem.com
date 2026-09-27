@@ -261,7 +261,8 @@ olduğu için şoför kendi ekibinden atama yapabilsin diye bu uç ayrı durur.
 
 | Metot | Yol | Notlar |
 |---|---|---|
-| GET | `/reports/summary` | `from`, `to` (ISO tarih); verilmezse son 12 ay |
+| GET | `/reports/summary` | `from`, `to` (ISO tarih); verilmezse son 12 ay. Yalnızca `owner`, `teklif` (mali veri) |
+| GET | `/reports/operations` | `{ overdueWorkOrders, criticalStock, emptyStock }`; mali veri yok, tüm roller |
 
 Döner: aylık iş emri hacmi, iş emri/üretim/sevkiyat durum dağılımları, ortalama tamamlanma
 süresi (gün), geciken iş emri sayısı, kritik stok listesi, en yüksek alacaklı cariler.

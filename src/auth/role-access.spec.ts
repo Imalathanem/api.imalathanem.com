@@ -54,6 +54,21 @@ describe('Rol erisimi', () => {
     });
   });
 
+  describe('GET /reports/operations', () => {
+    it.each<UserRole>(['owner', 'teklif', 'usta', 'sofor'])(
+      '%s gorebilir',
+      (role) => {
+        expect(
+          allowed(
+            ReportsController,
+            ReportsController.prototype.operations,
+            role,
+          ),
+        ).toBe(true);
+      },
+    );
+  });
+
   describe('POST /work-orders/step-members/:key', () => {
     const handler = WorkOrdersController.prototype.createStepMember;
 

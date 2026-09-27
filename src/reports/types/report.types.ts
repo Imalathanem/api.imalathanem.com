@@ -63,3 +63,10 @@ export interface ReportSummaryResponse {
     topDebtors: CustomerBalanceRow[];
   };
 }
+
+/** Sahadaki ekip icin; mali veri icermez. */
+export interface OperationsSummaryResponse {
+  overdueWorkOrders: number;
+  criticalStock: number;
+  emptyStock: number;
+}

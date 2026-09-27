@@ -11,6 +11,7 @@ import {
   CurrencyTotals,
   CustomerBalanceRow,
   MonthlyCount,
+  OperationsSummaryResponse,
   ReportSummaryResponse,
 } from './types/report.types';
 
@@ -78,6 +79,32 @@ export class ReportsService {
       shipping,
       stock,
       customers,
+    };
+  }
+
+  /**
+   * Sahadaki ekip icin gunluk durum: mali veri yok, her role acik.
+   * Gecikme tarih araligina bagli degil; eski acilmis is de geciktiyse sayilir.
+   */
+  async getOperations(
+    organizationId: ObjectId,
+  ): Promise<OperationsSummaryResponse> {
+    const [overdueWorkOrders, stock] = await Promise.all([
+      this.db()
+        .collection('work_orders')
+        .countDocuments({
+          organizationId,
+          deletedAt: null,
+          status: { $ne: 'tamamlandi' },
+          dueDate: { $lt: new Date() },
+        }),
+      this.stockSection(organizationId),
+    ]);
+
+    return {
+      overdueWorkOrders,
+      criticalStock: stock.criticalCount,
+      emptyStock: stock.emptyCount,
     };
   }
 
