@@ -104,7 +104,12 @@ describe('WorkOrdersService adimlar', () => {
     await expect(
       service.saveStep(organizationId, doc._id, {
         key: 'montaj',
-        data: { assigneeId: null, assigneeName: null, notes: null },
+        data: {
+          assignees: [],
+          assigneeId: null,
+          assigneeName: null,
+          notes: null,
+        },
         actorName: 'Burak',
       }),
     ).rejects.toThrow('Önce Ölçü adımını kaydedin');
@@ -150,7 +155,12 @@ describe('WorkOrdersService adimlar', () => {
 
     const afterMontaj = await service.saveStep(organizationId, doc._id, {
       key: 'montaj',
-      data: { assigneeId: null, assigneeName: null, notes: null },
+      data: {
+        assignees: [],
+        assigneeId: null,
+        assigneeName: null,
+        notes: null,
+      },
       actorName: 'Burak',
     });
     expect(afterMontaj.status).toBe('sevkiyatta');
@@ -247,7 +257,12 @@ describe('WorkOrdersService adimlar', () => {
     await expect(
       service.saveStep(organizationId, doc._id, {
         key: 'montaj',
-        data: { assigneeId: null, assigneeName: null, notes: null },
+        data: {
+          assignees: [],
+          assigneeId: null,
+          assigneeName: null,
+          notes: null,
+        },
         actorName: 'Burak',
       }),
     ).rejects.toThrow('Adım bu iş emrinde tanımlı değil');
