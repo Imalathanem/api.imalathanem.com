@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { Document, Filter, MongoServerError, ObjectId } from 'mongodb';
@@ -20,11 +21,13 @@ import {
   ProcessStep,
 } from '../common/process/process.constants';
 import {
+  OlcuStepData,
   STEP_DATE_FIELDS,
   STEP_TO_STATUS,
   stepProgress,
 } from '../common/work-order/work-order-step.constants';
 import { DatabaseService } from '../database/database.service';
+import { LedgerService } from '../ledger/ledger.service';
 import { WORK_ORDERS_COLLECTION } from './documents/work-order.document';
 import {
   AddQuoteInput,
@@ -51,7 +54,12 @@ const STATUS_FLOW: WorkOrderStatus[] = [
 
 @Injectable()
 export class WorkOrdersService {
-  constructor(private readonly databaseService: DatabaseService) {}
+  private readonly logger = new Logger(WorkOrdersService.name);
+
+  constructor(
+    private readonly databaseService: DatabaseService,
+    private readonly ledgerService: LedgerService,
+  ) {}
 
   private collection() {
     return this.databaseService
@@ -474,6 +482,23 @@ export class WorkOrdersService {
       throw new NotFoundException('İş emri bulunamadı');
     }
 
+    if (input.key === 'olcu') {
+      const wasAlreadyComplete = steps[index].status === 'tamamlandi';
+      const olcuData = input.data as OlcuStepData;
+      const totalAmount = olcuData.totalAmount ?? 0;
+      const hasNoQuotes = (current.quotes ?? []).length === 0;
+
+      if (!wasAlreadyComplete && hasNoQuotes && totalAmount >= 0.01) {
+        return this.addQuote(organizationId, id, {
+          title: 'Ölçü tutarı',
+          amount: totalAmount,
+          validUntil: null,
+          note: null,
+          actorName: input.actorName,
+        });
+      }
+    }
+
     return result;
   }
 
@@ -869,7 +894,137 @@ export class WorkOrdersService {
       throw new NotFoundException('İş emri bulunamadı');
     }
 
+    await this.syncQuoteLedger(result, actorName);
+
     return result;
+  }
+
+  /** Teklifi listeden kaldirir. Onayli teklif silinirse ozet alanlar guncellenir. */
+  async deleteQuote(
+    organizationId: ObjectId,
+    id: ObjectId,
+    quoteId: string,
+    actorName: string,
+  ): Promise<WorkOrderDocument> {
+    const current = await this.findById(organizationId, id);
+    const quote = (current.quotes ?? []).find((item) => item.id === quoteId);
+
+    if (!quote) {
+      throw new NotFoundException('Teklif bulunamadı');
+    }
+
+    const now = new Date();
+    const activityEntry = {
+      id: { $literal: this.newActivityId() },
+      at: { $literal: now },
+      actorName: { $literal: actorName },
+      type: { $literal: 'quote' },
+      message: {
+        $literal: `Teklif #${quote.no} silindi: ${formatQuoteAmountTr(quote.amount)}`,
+      },
+    };
+
+    const approved = {
+      $filter: {
+        input: '$quotes',
+        as: 'quote',
+        cond: { $eq: ['$$quote.status', 'onaylandi'] },
+      },
+    };
+
+    const result = await this.collection().findOneAndUpdate(
+      { _id: id, organizationId, deletedAt: null },
+      [
+        {
+          $set: {
+            quotes: {
+              $filter: {
+                input: { $ifNull: ['$quotes', []] },
+                as: 'quote',
+                cond: { $ne: ['$$quote.id', { $literal: quoteId }] },
+              },
+            },
+          },
+        },
+        {
+          $set: {
+            approvedQuoteId: {
+              $ifNull: [
+                {
+                  $first: {
+                    $map: { input: approved, as: 'quote', in: '$$quote.id' },
+                  },
+                },
+                null,
+              ],
+            },
+            approvedAmount: {
+              $ifNull: [
+                {
+                  $first: {
+                    $map: {
+                      input: approved,
+                      as: 'quote',
+                      in: '$$quote.amount',
+                    },
+                  },
+                },
+                null,
+              ],
+            },
+            activity: {
+              $concatArrays: [[activityEntry], { $ifNull: ['$activity', []] }],
+            },
+            updatedAt: now,
+          },
+        },
+      ],
+      { returnDocument: 'after' },
+    );
+
+    if (!result) {
+      throw new NotFoundException('İş emri bulunamadı');
+    }
+
+    await this.syncQuoteLedger(result, actorName);
+
+    return result;
+  }
+
+  /**
+   * Teklif ozeti ile cari faturasini senkronlar. Hata is emri kararini bozmaz.
+   */
+  private async syncQuoteLedger(
+    workOrder: WorkOrderDocument,
+    actorName: string,
+  ): Promise<void> {
+    try {
+      const sync = await this.ledgerService.syncQuoteFatura({
+        organizationId: workOrder.organizationId,
+        customerId: workOrder.customerId,
+        workOrderId: workOrder._id,
+        workOrderCode: workOrder.code,
+        approvedQuoteId: workOrder.approvedQuoteId ?? null,
+        approvedAmount: workOrder.approvedAmount ?? null,
+        actorName,
+      });
+
+      if (!sync.ok && sync.reason === 'no_customer') {
+        this.logger.warn(
+          `Muhasebe atlandi: ${workOrder.code} cari müşteri yok`,
+        );
+      } else if (!sync.ok) {
+        this.logger.warn(
+          `Muhasebe senkronu basarisiz: ${workOrder.code} (${sync.reason})`,
+        );
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Muhasebe senkronu hata: ${workOrder.code} — ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
   }
 
   private newQuoteId(): string {

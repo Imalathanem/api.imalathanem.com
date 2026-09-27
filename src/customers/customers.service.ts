@@ -1,13 +1,12 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { randomBytes } from 'crypto';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Filter, MongoServerError, ObjectId } from 'mongodb';
-import {
-  applyTransactionDelta,
-  formatMoneyTr,
-  TRANSACTION_TYPE_LABELS,
-} from '../common/customer/customer.constants';
 import { resolvePagination } from '../common/pagination/pagination';
+import {
+  DEFAULT_CURRENCY,
+  resolveCurrency,
+} from '../common/customer/customer.constants';
 import { DatabaseService } from '../database/database.service';
+import { LedgerService } from '../ledger/ledger.service';
 import { CUSTOMERS_COLLECTION } from './documents/customer.document';
 import {
   AddTransactionInput,
@@ -16,6 +15,8 @@ import {
   CustomerListFilters,
   CustomerResponse,
   CustomerStatsResponse,
+  CustomerTransactionResponse,
+  CurrencyTotals,
   UpdateCustomerInput,
 } from './types/customer.types';
 
@@ -24,7 +25,10 @@ const CODE_RETRY_LIMIT = 5;
 
 @Injectable()
 export class CustomersService {
-  constructor(private readonly databaseService: DatabaseService) {}
+  constructor(
+    private readonly databaseService: DatabaseService,
+    private readonly ledgerService: LedgerService,
+  ) {}
 
   private collection() {
     return this.databaseService
@@ -94,18 +98,28 @@ export class CustomersService {
   async getStats(organizationId: ObjectId): Promise<CustomerStatsResponse> {
     const docs = await this.collection()
       .find(this.baseFilter(organizationId), {
-        projection: { balance: 1 },
+        projection: { balance: 1, currency: 1 },
       })
       .toArray();
 
+    const receivableByCurrency: CurrencyTotals = {};
+    const payableByCurrency: CurrencyTotals = {};
+
+    for (const doc of docs) {
+      const currency = resolveCurrency(doc.currency);
+      if (doc.balance > 0) {
+        receivableByCurrency[currency] =
+          (receivableByCurrency[currency] ?? 0) + doc.balance;
+      } else if (doc.balance < 0) {
+        payableByCurrency[currency] =
+          (payableByCurrency[currency] ?? 0) + Math.abs(doc.balance);
+      }
+    }
+
     return {
       total: docs.length,
-      receivable: docs
-        .filter((doc) => doc.balance > 0)
-        .reduce((sum, doc) => sum + doc.balance, 0),
-      payable: docs
-        .filter((doc) => doc.balance < 0)
-        .reduce((sum, doc) => sum + Math.abs(doc.balance), 0),
+      receivableByCurrency,
+      payableByCurrency,
     };
   }
 
@@ -133,6 +147,7 @@ export class CustomersService {
         code: await this.nextCode(input.organizationId),
         name: input.name.trim(),
         type: input.type,
+        currency: input.currency,
         phone: input.phone,
         city: input.city,
         address: input.address,
@@ -169,6 +184,18 @@ export class CustomersService {
     id: ObjectId,
     input: UpdateCustomerInput,
   ): Promise<CustomerDocument> {
+    const current = await this.findById(organizationId, id);
+
+    if (
+      input.currency !== undefined &&
+      input.currency !== resolveCurrency(current.currency) &&
+      current.balance !== 0
+    ) {
+      throw new BadRequestException(
+        'Bakiye sıfır değilken para birimi değiştirilemez',
+      );
+    }
+
     const changes: Partial<CustomerDocument> = { updatedAt: new Date() };
 
     if (input.name !== undefined) {
@@ -176,6 +203,9 @@ export class CustomersService {
     }
     if (input.type !== undefined) {
       changes.type = input.type;
+    }
+    if (input.currency !== undefined) {
+      changes.currency = input.currency;
     }
     if (input.phone !== undefined) {
       changes.phone = input.phone;
@@ -224,46 +254,34 @@ export class CustomersService {
     id: ObjectId,
     input: AddTransactionInput,
   ): Promise<CustomerDocument> {
-    const now = new Date();
-    const delta = applyTransactionDelta(0, input.type, input.amount);
-    const note = input.note?.trim();
-    const message = `${TRANSACTION_TYPE_LABELS[input.type]}: ${formatMoneyTr(
-      input.amount,
-    )}${note ? ` — ${note}` : ''}`;
+    await this.ledgerService.post({
+      organizationId,
+      customerId: id,
+      type: input.type,
+      amount: input.amount,
+      note: input.note,
+      actorName: input.actorName,
+      source: 'manual',
+    });
 
-    // $inc atomik: eşzamanlı iki hareket bakiyeyi bozmaz.
-    const result = await this.collection().findOneAndUpdate(
-      { _id: id, organizationId, deletedAt: null },
-      {
-        $inc: { balance: delta },
-        $set: { updatedAt: now },
-        $push: {
-          transactions: {
-            $each: [
-              {
-                id: this.newTransactionId(),
-                at: now,
-                actorName: input.actorName,
-                type: input.type,
-                amount: input.amount,
-                message,
-              },
-            ],
-            $position: 0,
-          },
-        },
-      },
-      { returnDocument: 'after' },
-    );
-
-    if (!result) {
-      throw new NotFoundException('Cari hesap bulunamadı');
-    }
-
-    return result;
+    return this.findById(organizationId, id);
   }
 
-  toResponse(doc: CustomerDocument): CustomerResponse {
+  async loadTransactions(
+    organizationId: ObjectId,
+    customerId: ObjectId,
+  ): Promise<CustomerTransactionResponse[]> {
+    const entries = await this.ledgerService.listByCustomer(
+      organizationId,
+      customerId,
+    );
+    return entries.map((entry) => this.ledgerService.toTransactionShape(entry));
+  }
+
+  toResponse(
+    doc: CustomerDocument,
+    transactions: CustomerTransactionResponse[] = [],
+  ): CustomerResponse {
     return {
       id: doc._id.toHexString(),
       code: doc.code,
@@ -274,19 +292,21 @@ export class CustomersService {
       // Alanlar sonradan eklendi: eski kayitlarda yok, migration yerine varsayilan.
       address: doc.address ?? '',
       taxNumber: doc.taxNumber ?? '',
+      currency: resolveCurrency(doc.currency),
       balance: doc.balance,
       createdAt: doc.createdAt.toISOString(),
       updatedAt: doc.updatedAt.toISOString(),
       note: doc.note,
-      transactions: doc.transactions.map((item) => ({
-        id: item.id,
-        at: item.at.toISOString(),
-        actorName: item.actorName,
-        type: item.type,
-        amount: item.amount,
-        message: item.message,
-      })),
+      transactions,
     };
+  }
+
+  async toResponseWithLedger(
+    organizationId: ObjectId,
+    doc: CustomerDocument,
+  ): Promise<CustomerResponse> {
+    const transactions = await this.loadTransactions(organizationId, doc._id);
+    return this.toResponse(doc, transactions);
   }
 
   /** En büyük koda göre bir sonrakini üretir. Çakışma create() içinde yeniden denenir. */
@@ -302,9 +322,5 @@ export class CustomersService {
     const next = (match ? Number(match[1]) : 0) + 1;
 
     return `CR-${String(next).padStart(4, '0')}`;
-  }
-
-  private newTransactionId(): string {
-    return `at-${randomBytes(4).toString('hex')}`;
   }
 }

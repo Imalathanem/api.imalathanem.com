@@ -76,7 +76,10 @@ export class CustomersController {
       this.toObjectId(id),
     );
 
-    return this.customersService.toResponse(doc);
+    return this.customersService.toResponseWithLedger(
+      new ObjectId(authUser.organizationId),
+      doc,
+    );
   }
 
   @Post()
@@ -89,6 +92,7 @@ export class CustomersController {
       organizationId: new ObjectId(authUser.organizationId),
       name: dto.name,
       type: dto.type,
+      currency: dto.currency ?? DEFAULT_CURRENCY,
       phone: dto.phone ?? '',
       city: dto.city ?? '',
       address: dto.address ?? '',
@@ -106,12 +110,14 @@ export class CustomersController {
     @Param('id') id: string,
     @Body() dto: UpdateCustomerDto,
   ) {
+    const organizationId = new ObjectId(authUser.organizationId);
     const doc = await this.customersService.update(
-      new ObjectId(authUser.organizationId),
+      organizationId,
       this.toObjectId(id),
       {
         name: dto.name,
         type: dto.type,
+        currency: dto.currency,
         phone: dto.phone,
         city: dto.city,
         address: dto.address,
@@ -120,7 +126,7 @@ export class CustomersController {
       },
     );
 
-    return this.customersService.toResponse(doc);
+    return this.customersService.toResponseWithLedger(organizationId, doc);
   }
 
   @Delete(':id')
@@ -147,8 +153,9 @@ export class CustomersController {
       new ObjectId(authUser.userId),
     );
 
+    const organizationId = new ObjectId(authUser.organizationId);
     const doc = await this.customersService.addTransaction(
-      new ObjectId(authUser.organizationId),
+      organizationId,
       this.toObjectId(id),
       {
         type: dto.type,
@@ -158,7 +165,7 @@ export class CustomersController {
       },
     );
 
-    return this.customersService.toResponse(doc);
+    return this.customersService.toResponseWithLedger(organizationId, doc);
   }
 
   private toObjectId(id: string): ObjectId {

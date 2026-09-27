@@ -1,3 +1,4 @@
+import { Currency } from '../../common/customer/customer.constants';
 import { ProductionStatus } from '../../common/production/production.constants';
 import { ShipmentStatus } from '../../common/shipping/shipping.constants';
 import { WorkOrderStatus } from '../../common/work-order/work-order.constants';
@@ -27,7 +28,10 @@ export interface CustomerBalanceRow {
   code: string;
   name: string;
   balance: number;
+  currency: Currency;
 }
+
+export type CurrencyTotals = Partial<Record<Currency, number>>;
 
 export interface ReportSummaryResponse {
   range: { from: string; to: string };
@@ -54,8 +58,8 @@ export interface ReportSummaryResponse {
     critical: CriticalStockRow[];
   };
   customers: {
-    receivable: number;
-    payable: number;
+    receivableByCurrency: CurrencyTotals;
+    payableByCurrency: CurrencyTotals;
     topDebtors: CustomerBalanceRow[];
   };
 }

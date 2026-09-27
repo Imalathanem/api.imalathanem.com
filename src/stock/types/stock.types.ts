@@ -6,6 +6,7 @@ import {
   StockTone,
   StockUnit,
 } from '../../common/stock/stock.constants';
+import { StockUnitPrices } from '../../common/stock/stock-unit-prices.utils';
 
 /** 'created' yalnızca açılış kaydı için; kullanıcı hareketleri giriş/çıkıştır. */
 export type StockMovementKind = StockMovementType | 'created';
@@ -37,6 +38,10 @@ export interface StockDocument {
   minLevel: number;
   location: string;
   note: string | null;
+  /** Birim basina satis fiyatlari (TRY). Eski kayitlarda yok — okurken turetilir. */
+  unitPrices?: StockUnitPrices;
+  /** @deprecated unitPrices kullanin. Okuma uyumlulugu icin birakildi. */
+  unitPrice?: number;
   movements: StockMovementDocument[];
   deletedAt: Date | null;
   createdAt: Date;
@@ -65,6 +70,7 @@ export interface StockResponse {
   createdAt: string;
   updatedAt: string;
   note: string | null;
+  unitPrices: StockUnitPrices;
   movements: StockMovementResponse[];
 }
 
@@ -91,6 +97,7 @@ export interface CreateStockInput {
   minLevel: number;
   location: string;
   note: string | null;
+  unitPrices: StockUnitPrices;
   actorName: string;
 }
 
@@ -102,6 +109,7 @@ export interface UpdateStockInput {
   minLevel?: number;
   location?: string;
   note?: string | null;
+  unitPrices?: StockUnitPrices;
 }
 
 export interface AddStockMovementInput {

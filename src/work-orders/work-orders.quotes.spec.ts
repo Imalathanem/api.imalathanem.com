@@ -27,9 +27,16 @@ describe('WorkOrdersService teklifler', () => {
     client = await MongoClient.connect(mongo.getUri());
     db = client.db('test');
 
-    service = new WorkOrdersService({
-      getCatalogDb: () => db,
-    } as unknown as DatabaseService);
+    service = new WorkOrdersService(
+      {
+        getCatalogDb: () => db,
+      } as unknown as DatabaseService,
+      {
+        syncQuoteFatura: jest
+          .fn()
+          .mockResolvedValue({ ok: true, reason: 'noop' }),
+      } as unknown as import('../ledger/ledger.service').LedgerService,
+    );
   });
 
   afterAll(async () => {
@@ -143,7 +150,7 @@ describe('WorkOrdersService teklifler', () => {
     expect(decided.approvedAmount).toBe(1200);
   });
 
-  it('onayli teklif reddedilince ozet alanlar bosalir', async () => {
+  it('onayli teklif silinince ozet alanlar bosalir', async () => {
     const withQuote = await addQuote(1000);
     const quote = withQuote.quotes[0]!;
 
@@ -154,16 +161,31 @@ describe('WorkOrdersService teklifler', () => {
       'onaylandi',
       'Burak',
     );
-    const decided = await service.decideQuote(
+    const deleted = await service.deleteQuote(
       organizationId,
       workOrderId,
       quote.id,
-      'reddedildi',
       'Burak',
     );
 
-    expect(decided.approvedQuoteId).toBeNull();
-    expect(decided.approvedAmount).toBeNull();
+    expect(deleted.quotes).toHaveLength(0);
+    expect(deleted.approvedQuoteId).toBeNull();
+    expect(deleted.approvedAmount).toBeNull();
+    expect(deleted.activity[0]?.message).toContain('silindi');
+  });
+
+  it('bekleyen teklifi siler', async () => {
+    const withQuote = await addQuote(1000);
+    const quote = withQuote.quotes[0]!;
+
+    const deleted = await service.deleteQuote(
+      organizationId,
+      workOrderId,
+      quote.id,
+      'Burak',
+    );
+
+    expect(deleted.quotes).toHaveLength(0);
   });
 
   it('teklif hareketi is emri akisina dusulur', async () => {

@@ -92,6 +92,7 @@ Pozitif bakiye = alacak. `tone` saklanmaz, bakiyeden türetilir.
 | PATCH | `/work-orders/:id/quotes/:quoteId` | `status: beklemede \| onaylandi \| reddedildi` |
 | PATCH | `/work-orders/:id/status` | yalnızca bir sonraki duruma |
 | GET | `/work-orders/step-members/:key` | adım ataması için ekip listesi; rol `:key`'den türer |
+| POST | `/work-orders/step-members/:key` | adım formundan ekip üyesi; rol `:key`'den türer (`imalat`/`montaj` → `usta`, `teslimat` → `sofor`) |
 | PUT | `/work-orders/:id/steps/:key` | adım kaydı; gövde adım tipine göre değişir |
 
 `title` iş emrinin kısa başlığıdır. Panel açılış formunda zorunlu tutar; **DTO'da
@@ -133,9 +134,9 @@ bu kayıtlar `PATCH /work-orders/:id/status` akışında kalır, migration yapı
 |---|---|
 | `olcu` | `dimensions` zorunlu; `measuredAt`, `notes` opsiyonel |
 | `teklif` | boş — adım, `approvedQuoteId` doluysa tamamlanır |
-| `imalat` | `assigneeId` zorunlu (rolü `usta` ya da `owner` olan ekip üyesi); `notes` opsiyonel. Usta adı ayrıca iş emrinin üst düzey `assigneeName` alanına yazılır |
-| `teslimat` | `driverId` zorunlu (rolü `sofor` ya da `owner`); `notes` opsiyonel |
-| `montaj` | `assigneeId` zorunlu (rolü `usta` ya da `owner`); `notes` opsiyonel |
+| `imalat` | `assigneeIds` opsiyonel dizi (rolü `usta` ya da `owner`); `notes` opsiyonel. İlk ustanın adı iş emrinin üst düzey `assigneeName` alanına yazılır |
+| `teslimat` | `driverId` opsiyonel (rolü `sofor` ya da `owner`); `notes` opsiyonel |
+| `montaj` | `assigneeIds` opsiyonel dizi (rolü `usta` ya da `owner`); `notes` opsiyonel |
 
 Kurallar:
 
@@ -147,6 +148,10 @@ Kurallar:
   bunu güvenli kılar.
 - Atamada isim istemciden gelmez: `:id` doğrulanır (organizasyonda mı, `active` mi,
   rolü adıma uygun mu) ve isim `steps[].data` içine denormalize edilir.
+  Üretim/montaj `assignees[]` tutar; `assigneeId`/`assigneeName` ilk atanan kişidir
+  (eski kayıtlar ve liste ekranı için).
+- `POST /work-orders/step-members/:key` gövdesi `name`, `email`, `phone`, `password`
+  alır; rol istemciden gelmez. `olcu`/`teklif` anahtarında `400` döner.
 - Adım gövdeleri `forbidNonWhitelisted` ile doğrulanır: eski alan gönderen istemci
   `400` alır. Bu yüzden api ve panel birlikte deploy edilir. Eski kayıtlardaki
   `address`, `teamName`, `customerApproved`, `deliveredAt`, `installedAt` alanları

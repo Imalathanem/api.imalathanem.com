@@ -8,7 +8,6 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
-  ListBucketsCommand,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -78,8 +77,6 @@ export class StorageService {
 
   async put(key: string, body: Buffer, contentType: string): Promise<void> {
     const { client, bucket } = this.require();
-    console.log('bucket', bucket);
-    console.log('bucket-list:', await client.send(new ListBucketsCommand({})));
     await client.send(
       new PutObjectCommand({
         Bucket: bucket,

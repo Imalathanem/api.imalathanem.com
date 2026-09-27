@@ -6,6 +6,7 @@ import {
   IsIn,
   IsNotEmpty,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   MaxLength,
@@ -13,6 +14,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { STOCK_UNITS, StockUnit } from '../../common/stock/stock.constants';
+import { StockUnitPrices } from '../../common/stock/stock-unit-prices.utils';
 
 export class CreateStockDto {
   @IsString()
@@ -60,4 +62,7 @@ export class CreateStockDto {
   @IsString()
   @MaxLength(2000)
   note?: string | null;
+
+  @IsObject({ message: 'Birim fiyatları girin' })
+  unitPrices!: StockUnitPrices;
 }

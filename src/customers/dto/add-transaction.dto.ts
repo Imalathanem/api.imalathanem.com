@@ -8,13 +8,13 @@ import {
   Min,
 } from 'class-validator';
 import {
-  TRANSACTION_TYPES,
-  TransactionType,
+  MANUAL_TRANSACTION_TYPES,
+  ManualTransactionType,
 } from '../../common/customer/customer.constants';
 
 export class AddTransactionDto {
-  @IsIn(TRANSACTION_TYPES, { message: 'Geçersiz hareket tipi' })
-  type!: TransactionType;
+  @IsIn(MANUAL_TRANSACTION_TYPES, { message: 'Geçersiz hareket tipi' })
+  type!: ManualTransactionType;
 
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 }, { message: 'Tutar sayı olmalıdır' })

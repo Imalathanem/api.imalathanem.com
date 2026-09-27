@@ -94,6 +94,7 @@ export class StockController {
       minLevel: dto.minLevel,
       location: dto.location ?? '',
       note: dto.note ?? null,
+      unitPrices: dto.unitPrices,
       actorName,
     });
 
@@ -118,6 +119,7 @@ export class StockController {
         minLevel: dto.minLevel,
         location: dto.location,
         note: dto.note,
+        unitPrices: dto.unitPrices,
       },
     );
 

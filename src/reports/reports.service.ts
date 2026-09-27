@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { Db, ObjectId } from 'mongodb';
+import {
+  Currency,
+  resolveCurrency,
+} from '../common/customer/customer.constants';
 import { PRODUCTION_STATUSES } from '../common/production/production.constants';
 import { SHIPMENT_STATUSES } from '../common/shipping/shipping.constants';
 import { WORK_ORDER_STATUSES } from '../common/work-order/work-order.constants';
@@ -7,6 +11,7 @@ import { DatabaseService } from '../database/database.service';
 import {
   CountByKey,
   CriticalStockRow,
+  CurrencyTotals,
   CustomerBalanceRow,
   MonthlyCount,
   ReportSummaryResponse,
@@ -234,19 +239,28 @@ export class ReportsService {
       .collection('customers')
       .find(
         { organizationId, deletedAt: null },
-        { projection: { code: 1, name: 1, balance: 1 } },
+        { projection: { code: 1, name: 1, balance: 1, currency: 1 } },
       )
       .toArray();
 
-    const balances = rows.map((row) => row.balance as number);
+    const receivableByCurrency: CurrencyTotals = {};
+    const payableByCurrency: CurrencyTotals = {};
+
+    for (const row of rows) {
+      const balance = row.balance as number;
+      const currency = resolveCurrency(row.currency as string | undefined);
+      if (balance > 0) {
+        receivableByCurrency[currency] =
+          (receivableByCurrency[currency] ?? 0) + balance;
+      } else if (balance < 0) {
+        payableByCurrency[currency] =
+          (payableByCurrency[currency] ?? 0) + Math.abs(balance);
+      }
+    }
 
     return {
-      receivable: balances
-        .filter((balance) => balance > 0)
-        .reduce((sum, balance) => sum + balance, 0),
-      payable: balances
-        .filter((balance) => balance < 0)
-        .reduce((sum, balance) => sum + Math.abs(balance), 0),
+      receivableByCurrency,
+      payableByCurrency,
       topDebtors: rows
         .filter((row) => (row.balance as number) > 0)
         .sort((a, b) => (b.balance as number) - (a.balance as number))
@@ -256,6 +270,7 @@ export class ReportsService {
           code: row.code as string,
           name: row.name as string,
           balance: row.balance as number,
+          currency: resolveCurrency(row.currency as string | undefined),
         })),
     };
   }

@@ -1,9 +1,12 @@
+import { Transform } from 'class-transformer';
 import { IsMongoId, IsOptional, IsString, MaxLength } from 'class-validator';
 
-/** Sevkiyat adimi: sofor atamasi ve sevkiyat notu. */
+/** Sevkiyat adimi: tek sofor, atama zorunlu degil. */
 export class TeslimatStepDto {
-  @IsMongoId({ message: 'Şoför seçin' })
-  driverId!: string;
+  @Transform(({ value }) => (value === '' ? undefined : value))
+  @IsOptional()
+  @IsMongoId({ message: 'Geçersiz şoför' })
+  driverId?: string | null;
 
   @IsOptional()
   @IsString()

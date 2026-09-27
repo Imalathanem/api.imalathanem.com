@@ -12,6 +12,10 @@ import {
   STOCK_UNIT_LABELS,
   StockUnit,
 } from '../common/stock/stock.constants';
+import {
+  normalizeStockUnitPrices,
+  resolveStockUnitPrices,
+} from '../common/stock/stock-unit-prices.utils';
 import { resolvePagination } from '../common/pagination/pagination';
 import { DatabaseService } from '../database/database.service';
 import { STOCK_COLLECTION } from './documents/stock.document';
@@ -139,6 +143,7 @@ export class StockService {
         minLevel: input.minLevel,
         location: input.location.trim(),
         note: input.note?.trim() || null,
+        unitPrices: normalizeStockUnitPrices(input.units, input.unitPrices),
         movements: [
           {
             id: this.newMovementId(),
@@ -214,6 +219,20 @@ export class StockService {
     }
     if (input.note !== undefined) {
       changes.note = input.note?.trim() || null;
+    }
+    if (input.unitPrices !== undefined || input.units !== undefined) {
+      const current = await this.findById(organizationId, id);
+      const units =
+        input.units ?? (current.units?.length ? current.units : [current.unit]);
+      const prices =
+        input.unitPrices ??
+        resolveStockUnitPrices({
+          unit: current.unit,
+          units: current.units,
+          unitPrices: current.unitPrices,
+          unitPrice: current.unitPrice,
+        });
+      changes.unitPrices = normalizeStockUnitPrices(units, prices);
     }
 
     try {
@@ -309,6 +328,14 @@ export class StockService {
   }
 
   toResponse(doc: StockDocument): StockResponse {
+    const units = doc.units?.length ? doc.units : [doc.unit];
+    const unitPrices = resolveStockUnitPrices({
+      unit: doc.unit,
+      units: doc.units,
+      unitPrices: doc.unitPrices,
+      unitPrice: doc.unitPrice,
+    });
+
     return {
       id: doc._id.toHexString(),
       code: doc.code,
@@ -317,12 +344,13 @@ export class StockService {
       quantity: doc.quantity,
       unit: doc.unit,
       // Alan sonradan eklendi: eski kartlarda tek birim vardi.
-      units: doc.units?.length ? doc.units : [doc.unit],
+      units,
       minLevel: doc.minLevel,
       location: doc.location ?? '',
       createdAt: doc.createdAt.toISOString(),
       updatedAt: doc.updatedAt.toISOString(),
       note: doc.note,
+      unitPrices,
       movements: doc.movements.map((item) => ({
         id: item.id,
         at: item.at.toISOString(),

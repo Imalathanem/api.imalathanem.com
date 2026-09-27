@@ -34,13 +34,20 @@ import {
   STEP_TO_ROLES,
 } from '../common/process/process.constants';
 import { WorkOrderStepData } from '../common/work-order/work-order-step.constants';
+import {
+  normalizeOlcuLines,
+  summarizeOlcuLines,
+  sumOlcuLines,
+} from '../common/work-order/olcu-line.utils';
 import { WorkOrderUnit } from '../common/work-order/work-order.constants';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { MemberRole } from '../common/process/process.constants';
 import { UsersService } from '../users/users.service';
+import { UserDocument } from '../users/types/user.types';
 import { paginate, resolvePagination } from '../common/pagination/pagination';
 import { AddNoteDto } from './dto/add-note.dto';
 import { CreateQuoteDto } from './dto/create-quote.dto';
+import { CreateStepMemberDto } from './dto/create-step-member.dto';
 import { DecideQuoteDto } from './dto/decide-quote.dto';
 import { CreateWorkOrderDto } from './dto/create-work-order.dto';
 import { ListWorkOrdersDto } from './dto/list-work-orders.dto';
@@ -138,6 +145,38 @@ export class WorkOrdersController {
         name: user.name,
         role: user.role,
       }));
+  }
+
+  /**
+   * Adim formundan ekip uyesi. Rol :key'den turer; GET /users owner'a
+   * kapali oldugu icin usta/sofor bu ucu kullanir.
+   */
+  @Post('step-members/:key')
+  async createStepMember(
+    @CurrentUser() authUser: AuthenticatedUser,
+    @Param('key') key: string,
+    @Body() dto: CreateStepMemberDto,
+  ) {
+    const stepKey = this.toStepKey(key);
+    this.assertStepRole(authUser.role, stepKey);
+    const role = this.stepMemberRole(stepKey);
+
+    const user = await this.usersService.createMember(
+      new ObjectId(authUser.organizationId),
+      {
+        name: dto.name,
+        email: dto.email,
+        phone: dto.phone,
+        password: dto.password,
+        role,
+      },
+    );
+
+    return {
+      id: user._id.toHexString(),
+      name: user.name,
+      role: user.role,
+    };
   }
 
   @Get(':id')
@@ -311,6 +350,25 @@ export class WorkOrdersController {
     return this.workOrdersService.toResponse(doc);
   }
 
+  @Delete(':id/quotes/:quoteId')
+  @Roles('owner', 'teklif')
+  async deleteQuote(
+    @CurrentUser() authUser: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('quoteId') quoteId: string,
+  ) {
+    const actorName = await this.resolveActorName(authUser.userId);
+
+    const doc = await this.workOrdersService.deleteQuote(
+      new ObjectId(authUser.organizationId),
+      this.toObjectId(id),
+      quoteId,
+      actorName,
+    );
+
+    return this.workOrdersService.toResponse(doc);
+  }
+
   @Patch(':id/quotes/:quoteId')
   @Roles('owner', 'teklif')
   async decideQuote(
@@ -404,6 +462,36 @@ export class WorkOrdersController {
   }
 
   /**
+   * Atama adimlarinda olusturulacak uyenin roli :key'den turer.
+   * Olcu/teklif adiminda usta/sofor yok — formdan uye eklenmez.
+   */
+  private stepMemberRole(key: ProcessStep): MemberRole {
+    const role = STEP_TO_ROLES[key][0];
+
+    if (key === 'olcu' || key === 'teklif' || !role) {
+      throw new BadRequestException('Bu adıma ekip üyesi eklenemez');
+    }
+
+    return role;
+  }
+
+  private async resolveStepMembers(
+    organizationId: ObjectId,
+    memberIds: string[],
+    key: ProcessStep,
+  ): Promise<Array<{ id: string; name: string }>> {
+    const uniqueIds = [...new Set(memberIds)];
+    if (uniqueIds.length === 0) {
+      return [];
+    }
+
+    const users = await this.usersService.findByOrganization(organizationId);
+    return uniqueIds.map((memberId) =>
+      this.pickStepMember(users, memberId, key),
+    );
+  }
+
+  /**
    * Adim atamasi ekipten secilir: istemci yalnizca id gonderir, ismi burada
    * cozup steps[].data icine denormalize ederiz (liste ekranlari join yapmasin).
    */
@@ -413,6 +501,14 @@ export class WorkOrdersController {
     key: ProcessStep,
   ): Promise<{ id: string; name: string }> {
     const users = await this.usersService.findByOrganization(organizationId);
+    return this.pickStepMember(users, memberId, key);
+  }
+
+  private pickStepMember(
+    users: UserDocument[],
+    memberId: string,
+    key: ProcessStep,
+  ): { id: string; name: string } {
     const member = users.find((user) => user._id.toHexString() === memberId);
 
     if (!member || member.status !== 'active') {
@@ -472,10 +568,28 @@ export class WorkOrdersController {
   }> {
     if (key === 'olcu') {
       const input = dto as OlcuStepDto;
+
+      if (input.lines?.length) {
+        const lines = normalizeOlcuLines(input.lines);
+        const totalAmount = sumOlcuLines(lines);
+
+        return {
+          data: {
+            measuredAt: input.measuredAt ? new Date(input.measuredAt) : null,
+            dimensions: summarizeOlcuLines(lines),
+            lines,
+            totalAmount,
+            notes: input.notes?.trim() || null,
+          },
+        };
+      }
+
       return {
         data: {
           measuredAt: input.measuredAt ? new Date(input.measuredAt) : null,
-          dimensions: input.dimensions.trim(),
+          dimensions: input.dimensions?.trim() ?? null,
+          lines: [],
+          totalAmount: 0,
           notes: input.notes?.trim() || null,
         },
       };
@@ -483,16 +597,14 @@ export class WorkOrdersController {
 
     if (key === 'teslimat') {
       const input = dto as TeslimatStepDto;
-      const member = await this.resolveStepMember(
-        organizationId,
-        input.driverId,
-        key,
-      );
+      const member = input.driverId
+        ? await this.resolveStepMember(organizationId, input.driverId, key)
+        : null;
 
       return {
         data: {
-          driverId: member.id,
-          driverName: member.name,
+          driverId: member?.id ?? null,
+          driverName: member?.name ?? null,
           notes: input.notes?.trim() || null,
         },
       };
@@ -500,16 +612,18 @@ export class WorkOrdersController {
 
     if (key === 'montaj') {
       const input = dto as MontajStepDto;
-      const member = await this.resolveStepMember(
+      const assignees = await this.resolveStepMembers(
         organizationId,
-        input.assigneeId,
+        input.assigneeIds ?? [],
         key,
       );
+      const first = assignees[0];
 
       return {
         data: {
-          assigneeId: member.id,
-          assigneeName: member.name,
+          assignees,
+          assigneeId: first?.id ?? null,
+          assigneeName: first?.name ?? null,
           notes: input.notes?.trim() || null,
         },
       };
@@ -517,21 +631,23 @@ export class WorkOrdersController {
 
     if (key === 'imalat') {
       const input = dto as ImalatStepDto;
-      const member = await this.resolveStepMember(
+      const assignees = await this.resolveStepMembers(
         organizationId,
-        input.assigneeId,
+        input.assigneeIds ?? [],
         key,
       );
+      const first = assignees[0];
 
       // Ust duzey assigneeName da guncellenir: liste ve raporlar sorumluyu
       // bu alandan okuyor.
       return {
         data: {
-          assigneeId: member.id,
-          assigneeName: member.name,
+          assignees,
+          assigneeId: first?.id ?? null,
+          assigneeName: first?.name ?? null,
           notes: input.notes?.trim() || null,
         },
-        fields: { assigneeName: member.name },
+        fields: { assigneeName: first?.name ?? null },
       };
     }
 

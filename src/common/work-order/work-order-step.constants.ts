@@ -1,4 +1,5 @@
 import { ProcessStep } from '../process/process.constants';
+import { StockUnit } from '../stock/stock.constants';
 import { WorkOrderStatus } from './work-order.constants';
 
 export const WORK_ORDER_STEP_STATUSES = ['bekliyor', 'tamamlandi'] as const;
@@ -18,31 +19,56 @@ export const STEP_TO_STATUS: Record<ProcessStep, WorkOrderStatus> = {
   montaj: 'sevkiyatta',
 };
 
+export interface OlcuLineItem {
+  productId: string | null;
+  productName: string;
+  unit: StockUnit;
+  width: number | null;
+  length: number | null;
+  quantity: number | null;
+  unitPrice: number;
+  lineTotal: number;
+}
+
 export interface OlcuStepData {
   measuredAt: Date | null;
-  dimensions: string;
+  /** Eski kayitlar icin serbest metin; satirlar varken ozet olarak da tutulabilir. */
+  dimensions: string | null;
+  lines: OlcuLineItem[];
+  totalAmount: number;
   notes: string | null;
 }
 
 /** Teklif adiminin kendi verisi yok: onayli teklif quotes[] icinde durur. */
 export type TeklifStepData = Record<string, never>;
 
-/** Uretim adimi: isi yapacak usta ekipten secilir, uretim notu serbest metin. */
+/** Adim atamasindaki kisi. Isim denormalize: liste ekranlari join yapmasin. */
+export interface StepAssignee {
+  id: string;
+  name: string;
+}
+
+/**
+ * Uretim adimi: birden fazla usta. `assigneeId`/`assigneeName` ilk atanan
+ * (eski kayitlar ve ust duzey is emri alani icin).
+ */
 export interface ImalatStepData {
+  assignees: StepAssignee[];
   assigneeId: string | null;
   assigneeName: string | null;
   notes: string | null;
 }
 
-/** Sevkiyat adimi: sofor ekipten secilir, sevkiyat notu serbest metin. */
+/** Sevkiyat adimi: tek sofor ekipten secilir, atama zorunlu degil. */
 export interface TeslimatStepData {
   driverId: string | null;
   driverName: string | null;
   notes: string | null;
 }
 
-/** Montaj adimi: usta ekipten secilir, montaj notu serbest metin. */
+/** Montaj adimi: birden fazla usta; alanlar uretimle ayni. */
 export interface MontajStepData {
+  assignees: StepAssignee[];
   assigneeId: string | null;
   assigneeName: string | null;
   notes: string | null;

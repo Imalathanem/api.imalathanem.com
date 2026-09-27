@@ -1,9 +1,11 @@
 import { ObjectId } from 'mongodb';
 import { PaginationInput } from '../../common/pagination/pagination';
 import {
+  Currency,
   CustomerSort,
   CustomerTone,
   CustomerType,
+  ManualTransactionType,
   TransactionType,
 } from '../../common/customer/customer.constants';
 
@@ -28,6 +30,8 @@ export interface CustomerDocument {
   address: string;
   /** VKN (10 hane) veya TC kimlik (11 hane). Bos birakilabilir. */
   taxNumber: string;
+  /** Cari hesabın para birimi. Eski kayıtlarda yok — okurken TRY varsayılır. */
+  currency?: Currency;
   balance: number;
   note: string | null;
   transactions: CustomerTransactionDocument[];
@@ -54,6 +58,7 @@ export interface CustomerResponse {
   city: string;
   address: string;
   taxNumber: string;
+  currency: Currency;
   balance: number;
   createdAt: string;
   updatedAt: string;
@@ -61,10 +66,12 @@ export interface CustomerResponse {
   transactions: CustomerTransactionResponse[];
 }
 
+export type CurrencyTotals = Partial<Record<Currency, number>>;
+
 export interface CustomerStatsResponse {
   total: number;
-  receivable: number;
-  payable: number;
+  receivableByCurrency: CurrencyTotals;
+  payableByCurrency: CurrencyTotals;
 }
 
 export interface CustomerListFilters extends PaginationInput {
@@ -79,6 +86,7 @@ export interface CreateCustomerInput {
   organizationId: ObjectId;
   name: string;
   type: CustomerType;
+  currency: Currency;
   phone: string;
   city: string;
   address: string;
@@ -89,6 +97,7 @@ export interface CreateCustomerInput {
 export interface UpdateCustomerInput {
   name?: string;
   type?: CustomerType;
+  currency?: Currency;
   phone?: string;
   city?: string;
   address?: string;
@@ -97,7 +106,7 @@ export interface UpdateCustomerInput {
 }
 
 export interface AddTransactionInput {
-  type: TransactionType;
+  type: ManualTransactionType;
   amount: number;
   note: string | null;
   actorName: string;

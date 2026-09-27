@@ -101,7 +101,7 @@ export class AuditInterceptor implements NestInterceptor {
       if (path.endsWith('/movements')) return 'movement';
       if (path.endsWith('/notes')) return 'note';
       if (path.endsWith('/quotes')) return 'quote';
-      if (path.endsWith('/confirm')) return 'upload';
+      if (path.endsWith('/files')) return 'upload';
       return 'create';
     }
 

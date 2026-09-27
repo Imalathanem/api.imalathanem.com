@@ -8,6 +8,7 @@ import { AuthModule } from './auth/auth.module';
 import { CustomersModule } from './customers/customers.module';
 import { FilesModule } from './files/files.module';
 import { DatabaseModule } from './database/database.module';
+import { LedgerModule } from './ledger/ledger.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { ProductionModule } from './production/production.module';
 import { ReportsModule } from './reports/reports.module';
@@ -34,6 +35,7 @@ import { WorkOrdersModule } from './work-orders/work-orders.module';
     OrganizationsModule,
     UsersModule,
     AuthModule,
+    LedgerModule,
     CustomersModule,
     StockModule,
     WorkOrdersModule,

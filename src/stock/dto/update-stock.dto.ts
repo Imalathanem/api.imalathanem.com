@@ -5,6 +5,7 @@ import {
   IsArray,
   IsIn,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   MaxLength,
@@ -12,6 +13,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { STOCK_UNITS, StockUnit } from '../../common/stock/stock.constants';
+import { StockUnitPrices } from '../../common/stock/stock-unit-prices.utils';
 
 /** Miktar burada değişmez: stok yalnızca hareket kaydıyla artar/azalır. */
 export class UpdateStockDto {
@@ -55,4 +57,8 @@ export class UpdateStockDto {
   @IsString()
   @MaxLength(2000)
   note?: string | null;
+
+  @IsOptional()
+  @IsObject()
+  unitPrices?: StockUnitPrices;
 }

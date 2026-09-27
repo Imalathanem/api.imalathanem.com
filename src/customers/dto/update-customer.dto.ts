@@ -8,7 +8,9 @@ import {
 } from 'class-validator';
 import { Trim } from '../../common/transform/trim';
 import {
+  CURRENCIES,
   CUSTOMER_TYPES,
+  Currency,
   CustomerType,
   TAX_NUMBER_PATTERN,
 } from '../../common/customer/customer.constants';
@@ -25,6 +27,10 @@ export class UpdateCustomerDto {
   @IsOptional()
   @IsIn(CUSTOMER_TYPES, { message: 'Geçersiz cari tipi' })
   type?: CustomerType;
+
+  @IsOptional()
+  @IsIn(CURRENCIES, { message: 'Geçersiz para birimi' })
+  currency?: Currency;
 
   @IsOptional()
   @Trim()

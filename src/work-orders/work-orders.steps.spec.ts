@@ -28,9 +28,16 @@ describe('WorkOrdersService adimlar', () => {
     client = await MongoClient.connect(mongo.getUri());
     db = client.db('test');
 
-    service = new WorkOrdersService({
-      getCatalogDb: () => db,
-    } as unknown as DatabaseService);
+    service = new WorkOrdersService(
+      {
+        getCatalogDb: () => db,
+      } as unknown as DatabaseService,
+      {
+        syncQuoteFatura: jest
+          .fn()
+          .mockResolvedValue({ ok: true, reason: 'noop' }),
+      } as unknown as import('../ledger/ledger.service').LedgerService,
+    );
   });
 
   afterAll(async () => {
@@ -62,6 +69,8 @@ describe('WorkOrdersService adimlar', () => {
   const olcuData = () => ({
     measuredAt: new Date('2026-03-01'),
     dimensions: '120x80',
+    lines: [],
+    totalAmount: 0,
     notes: null,
   });
 
@@ -154,6 +163,70 @@ describe('WorkOrdersService adimlar', () => {
     });
     expect(afterOlcu.status).toBe('tamamlandi');
     expect(afterOlcu.progress).toBe(100);
+  });
+
+  it('olcu tamamlaninca olcu tutarinda ilk teklifi olusturur', async () => {
+    const doc = await createWith(['olcu', 'teklif', 'imalat']);
+
+    const updated = await service.saveStep(organizationId, doc._id, {
+      key: 'olcu',
+      data: {
+        measuredAt: new Date('2026-03-01'),
+        dimensions: '2 satir',
+        lines: [],
+        totalAmount: 3750,
+        notes: null,
+      },
+      actorName: 'Burak',
+    });
+
+    expect(updated.quotes).toHaveLength(1);
+    expect(updated.quotes?.[0].amount).toBe(3750);
+    expect(updated.quotes?.[0].title).toBe('Ölçü tutarı');
+    expect(updated.quotes?.[0].status).toBe('beklemede');
+  });
+
+  it('olcu yeniden kaydedildiginde teklif tekrarlanmaz', async () => {
+    const doc = await createWith(['olcu', 'teklif']);
+
+    const first = await service.saveStep(organizationId, doc._id, {
+      key: 'olcu',
+      data: {
+        measuredAt: null,
+        dimensions: null,
+        lines: [],
+        totalAmount: 1000,
+        notes: null,
+      },
+      actorName: 'Burak',
+    });
+    expect(first.quotes).toHaveLength(1);
+
+    const second = await service.saveStep(organizationId, doc._id, {
+      key: 'olcu',
+      data: {
+        measuredAt: null,
+        dimensions: null,
+        lines: [],
+        totalAmount: 2000,
+        notes: null,
+      },
+      actorName: 'Burak',
+    });
+    expect(second.quotes).toHaveLength(1);
+    expect(second.quotes?.[0].amount).toBe(1000);
+  });
+
+  it('olcu tutari sifirken teklif olusturmaz', async () => {
+    const doc = await createWith(['olcu', 'teklif']);
+
+    const updated = await service.saveStep(organizationId, doc._id, {
+      key: 'olcu',
+      data: olcuData(),
+      actorName: 'Burak',
+    });
+
+    expect(updated.quotes ?? []).toHaveLength(0);
   });
 
   it('onayli teklif yokken teklif adimini kaydetmez', async () => {
