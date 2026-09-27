@@ -70,6 +70,7 @@ export async function registerOwner(
       email,
       phone: '5551112233',
       password,
+      acceptTerms: true,
     })
     .expect(201);
 

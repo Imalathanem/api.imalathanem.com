@@ -63,6 +63,7 @@ export class AuthService {
         name: dto.name,
         phone: dto.phone,
         role: 'owner',
+        termsAcceptedAt: new Date(),
       });
 
       return this.startSession(user, organization, meta);

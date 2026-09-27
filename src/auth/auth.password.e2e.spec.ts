@@ -27,6 +27,31 @@ describe('Sifre yonetimi (HTTP)', () => {
   const login = (email: string, password: string) =>
     request(server()).post('/auth/login').send({ email, password });
 
+  describe('kayit onayi', () => {
+    const body = {
+      organizationName: 'Onaysiz Atolye',
+      name: 'Ali',
+      email: `onay-${Date.now()}@ornek.com`,
+      phone: '5551112233',
+      password: 'Sifre1234',
+    };
+
+    it('kosullar onaylanmadan kayit olunmaz', async () => {
+      await request(server()).post('/auth/register').send(body).expect(400);
+      await request(server())
+        .post('/auth/register')
+        .send({ ...body, acceptTerms: false })
+        .expect(400);
+    });
+
+    it('onayla kayit olunur', async () => {
+      await request(server())
+        .post('/auth/register')
+        .send({ ...body, acceptTerms: true })
+        .expect(201);
+    });
+  });
+
   describe('kendi sifresini degistirme', () => {
     it('dogru mevcut sifreyle degisir; eski sifre calismaz', async () => {
       const { response, email, password } = await registerOwner(app);

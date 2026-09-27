@@ -52,6 +52,7 @@ export class UsersService {
       phone: input.phone.trim(),
       role: input.role,
       status: 'active',
+      termsAcceptedAt: input.termsAcceptedAt ?? null,
       createdAt: now,
       updatedAt: now,
     };

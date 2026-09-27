@@ -17,6 +17,8 @@ export interface UserDocument {
   failedLoginCount?: number;
   /** Bu tarihe kadar giris kapali. Eski kayitlarda yok. */
   lockedUntil?: Date | null;
+  /** Kayitta kosullarin onaylandigi an (KVKK ispati). Ekip uyelerinde yok. */
+  termsAcceptedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -38,4 +40,5 @@ export interface CreateUserInput {
   name: string;
   phone: string;
   role: UserRole;
+  termsAcceptedAt?: Date;
 }

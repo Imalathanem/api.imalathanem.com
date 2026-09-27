@@ -1,4 +1,5 @@
 import {
+  Equals,
   IsEmail,
   IsNotEmpty,
   IsString,
@@ -31,4 +32,10 @@ export class RegisterDto {
 
   @IsNewPassword()
   password!: string;
+
+  /** Kullanim kosullari ve KVKK aydinlatma metni onayi; kayit icin zorunlu. */
+  @Equals(true, {
+    message: 'Kullanım koşullarını ve KVKK aydınlatma metnini onaylamalısınız',
+  })
+  acceptTerms!: boolean;
 }

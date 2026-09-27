@@ -66,6 +66,7 @@ describe('Auth oturum akisi (HTTP)', () => {
         email: `ali${counter}@ornek.com`,
         phone: '5551112233',
         password: 'Sifre1234',
+        acceptTerms: true,
       })
       .expect(201);
   };
