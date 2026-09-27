@@ -1,6 +1,7 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ObjectId } from 'mongodb';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { AuthenticatedUser } from '../auth/types/auth.types';
@@ -12,7 +13,9 @@ import { ReportsService } from './reports.service';
 export class ReportsController {
   constructor(private readonly reportsService: ReportsService) {}
 
+  /** Mali ozet: ciro ve alacak usta/sofor rolune acik degil. */
   @Get('summary')
+  @Roles('owner', 'teklif')
   async summary(
     @CurrentUser() authUser: AuthenticatedUser,
     @Query() query: ReportRangeDto,

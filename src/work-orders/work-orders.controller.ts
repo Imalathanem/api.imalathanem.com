@@ -148,10 +148,11 @@ export class WorkOrdersController {
   }
 
   /**
-   * Adim formundan ekip uyesi. Rol :key'den turer; GET /users owner'a
-   * kapali oldugu icin usta/sofor bu ucu kullanir.
+   * Adim formundan ekip uyesi. Rol :key'den turer. Hesap acmak yalnizca
+   * sahibin yetkisi; digerleri mevcut ekipten secer (GET step-members).
    */
   @Post('step-members/:key')
+  @Roles('owner')
   async createStepMember(
     @CurrentUser() authUser: AuthenticatedUser,
     @Param('key') key: string,

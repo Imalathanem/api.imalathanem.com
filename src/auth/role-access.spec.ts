@@ -1,0 +1,68 @@
+import { ExecutionContext, ForbiddenException } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { ReportsController } from '../reports/reports.controller';
+import { UserRole } from '../users/types/user.types';
+import { WorkOrdersController } from '../work-orders/work-orders.controller';
+import { RolesGuard } from './guards/roles.guard';
+
+/**
+ * Hassas uclarin rol kisitlari. Mali ozet ve hesap acma yetkisi
+ * usta/sofor rolune sizmasin diye metadata gercek guard'dan gecirilir.
+ */
+describe('Rol erisimi', () => {
+  const guard = new RolesGuard(new Reflector());
+
+  const contextFor = (
+    controller: object,
+    handler: (...args: never[]) => unknown,
+    role: UserRole,
+  ): ExecutionContext =>
+    ({
+      getHandler: () => handler,
+      getClass: () => controller,
+      switchToHttp: () => ({
+        getRequest: () => ({
+          user: { userId: 'u', organizationId: 'o', role },
+        }),
+      }),
+    }) as unknown as ExecutionContext;
+
+  const allowed = (
+    controller: object,
+    handler: (...args: never[]) => unknown,
+    role: UserRole,
+  ): boolean => {
+    try {
+      return guard.canActivate(contextFor(controller, handler, role));
+    } catch (error) {
+      if (error instanceof ForbiddenException) {
+        return false;
+      }
+      throw error;
+    }
+  };
+
+  describe('GET /reports/summary', () => {
+    const handler = ReportsController.prototype.summary;
+
+    it.each<UserRole>(['owner', 'teklif'])('%s gorebilir', (role) => {
+      expect(allowed(ReportsController, handler, role)).toBe(true);
+    });
+
+    it.each<UserRole>(['usta', 'sofor'])('%s goremez', (role) => {
+      expect(allowed(ReportsController, handler, role)).toBe(false);
+    });
+  });
+
+  describe('POST /work-orders/step-members/:key', () => {
+    const handler = WorkOrdersController.prototype.createStepMember;
+
+    it('owner uye acabilir', () => {
+      expect(allowed(WorkOrdersController, handler, 'owner')).toBe(true);
+    });
+
+    it.each<UserRole>(['teklif', 'usta', 'sofor'])('%s uye acamaz', (role) => {
+      expect(allowed(WorkOrdersController, handler, role)).toBe(false);
+    });
+  });
+});
