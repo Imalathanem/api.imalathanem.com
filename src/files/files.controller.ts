@@ -109,7 +109,6 @@ export class FilesController {
       ownerId,
       purpose: dto.purpose ?? null,
       originalName: file.originalname,
-      mimetype: file.mimetype,
       size: file.size,
       buffer: file.buffer,
       uploadedByUserId: actor._id,

@@ -11,12 +11,12 @@ import {
   FileListPurpose,
   FileOwnerEntity,
   FilePurpose,
-  isAllowedContentType,
   isFilePurpose,
   MAX_FILE_BYTES,
   formatBytes,
   toSafeKeySegment,
 } from '../common/file/file.constants';
+import { detectContentType } from '../common/file/file-signature';
 import { DatabaseService } from '../database/database.service';
 import { StorageService } from '../storage/storage.service';
 import { FILES_COLLECTION } from './documents/file.document';
@@ -212,24 +212,30 @@ export class FilesService {
     return doc;
   }
 
-  assertFile(mimetype: string, size: number): AllowedContentType {
-    if (size <= 0) {
+  /**
+   * Tip, tarayicinin bildirdigine degil icerigin ilk baytlarina gore
+   * belirlenir: image/png diye gonderilen HTML ya da SVG kabul edilmez.
+   */
+  assertFile(buffer: Buffer): AllowedContentType {
+    if (buffer.length <= 0) {
       throw new BadRequestException('Boş dosya yüklenemez');
     }
 
-    if (size > MAX_FILE_BYTES) {
+    if (buffer.length > MAX_FILE_BYTES) {
       throw new BadRequestException(
         `Dosya en fazla ${formatBytes(MAX_FILE_BYTES)} olabilir`,
       );
     }
 
-    if (!isAllowedContentType(mimetype)) {
+    const detected = detectContentType(buffer);
+
+    if (!detected) {
       throw new BadRequestException(
         'Yalnızca JPEG, PNG, WEBP, HEIC ve PDF yüklenebilir',
       );
     }
 
-    return mimetype;
+    return detected;
   }
 
   async upload(input: {
@@ -238,13 +244,12 @@ export class FilesService {
     ownerId: ObjectId;
     purpose: FilePurpose | null;
     originalName: string;
-    mimetype: string;
     size: number;
     buffer: Buffer;
     uploadedByUserId: ObjectId;
     uploadedByName: string;
   }): Promise<FileDocument> {
-    const contentType = this.assertFile(input.mimetype, input.size);
+    const contentType = this.assertFile(input.buffer);
     const key = this.buildKey(
       input.organizationId,
       input.ownerEntity,
