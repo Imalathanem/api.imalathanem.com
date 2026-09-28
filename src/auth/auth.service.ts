@@ -8,7 +8,6 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import * as argon2 from 'argon2';
 import { randomBytes } from 'crypto';
 import { ObjectId } from 'mongodb';
 import { OrganizationsService } from '../organizations/organizations.service';
@@ -18,7 +17,7 @@ import { SessionMeta } from '../sessions/types/session.types';
 import { UserDocument } from '../users/types/user.types';
 import { UsersService } from '../users/users.service';
 import { LoginDto } from './dto/login.dto';
-import { hashPassword } from './password-hash';
+import { hashPassword, verifyPassword } from './password-hash';
 import { RegisterDto } from './dto/register.dto';
 import {
   AccessTokenPayload,
@@ -78,7 +77,7 @@ export class AuthService {
     const user = await this.usersService.findByEmail(dto.email);
 
     if (!user) {
-      await argon2.verify(await getDummyHash(), dto.password);
+      await verifyPassword(await getDummyHash(), dto.password);
       throw new UnauthorizedException('Geçersiz e-posta veya şifre');
     }
 
@@ -92,7 +91,7 @@ export class AuthService {
       );
     }
 
-    const isPasswordValid = await argon2.verify(
+    const isPasswordValid = await verifyPassword(
       user.passwordHash,
       dto.password,
     );
@@ -168,7 +167,7 @@ export class AuthService {
     const userId = new ObjectId(authUser.userId);
     const user = await this.usersService.findById(userId);
 
-    if (!(await argon2.verify(user.passwordHash, currentPassword))) {
+    if (!(await verifyPassword(user.passwordHash, currentPassword))) {
       throw new BadRequestException('Mevcut şifre hatalı');
     }
 
