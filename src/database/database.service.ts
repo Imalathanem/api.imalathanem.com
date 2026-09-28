@@ -112,13 +112,16 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     await this.catalogDb
       .collection('password_resets')
       .createIndex({ tokenHash: 1 }, { unique: true });
-    await this.catalogDb
-      .collection('password_resets')
-      .createIndex({ userId: 1, createdAt: -1 });
     // Sifirlama baglantilari bir gun sonra silinir (saatlik sinir icin yeterli).
     await this.catalogDb
       .collection('password_resets')
       .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 24 * 60 * 60 });
+    await this.catalogDb
+      .collection('password_resets')
+      .createIndex({ userId: 1, usedAt: 1 });
+    await this.catalogDb
+      .collection('rate_limits')
+      .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
     // Suresi dolan oturumlar kendiliginden silinir.
     await this.catalogDb
       .collection('sessions')

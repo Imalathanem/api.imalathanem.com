@@ -49,7 +49,7 @@ describe('Sifre sifirlama (HTTP)', () => {
 
   // Talep e-postasi arka planda gider; testte gelmesini bekle.
   const waitForMail = async () => {
-    for (let i = 0; i < 50 && mails.length === 0; i += 1) {
+    for (let i = 0; i < 250 && mails.length === 0; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
     return mails[mails.length - 1];
@@ -117,10 +117,11 @@ describe('Sifre sifirlama (HTTP)', () => {
   it('bir hesaba saatte en fazla 3 e-posta gider', async () => {
     const { email } = await registerOwner(app);
 
-    for (let i = 0; i < 5; i += 1) {
-      await forgot(email).expect(204);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    // Es zamanli: sayim ile ekleme arasindaki yarisi da yakalar.
+    await Promise.all(
+      Array.from({ length: 6 }, () => forgot(email).expect(204)),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 1000));
 
     expect(mails.filter((mail) => mail.to === email)).toHaveLength(3);
   });

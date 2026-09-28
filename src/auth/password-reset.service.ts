@@ -8,6 +8,7 @@ import { SessionsService } from '../sessions/sessions.service';
 import { UsersService } from '../users/users.service';
 
 export const PASSWORD_RESETS_COLLECTION = 'password_resets';
+export const RATE_LIMITS_COLLECTION = 'rate_limits';
 
 /** Baglanti suresi; kisa tutulur, e-posta kutusu ele gecse bile pencere dar. */
 export const RESET_TTL_MS = 30 * 60 * 1000;
@@ -55,16 +56,11 @@ export class PasswordResetService {
       return;
     }
 
-    const now = new Date();
-    const recent = await this.collection().countDocuments({
-      userId: user._id,
-      createdAt: { $gt: new Date(now.getTime() - HOUR_MS) },
-    });
-
-    if (recent >= MAX_RESETS_PER_HOUR) {
+    if (!(await this.takeHourlySlot(user._id))) {
       return;
     }
 
+    const now = new Date();
     // Yalnizca en son baglanti gecerli olsun.
     await this.collection().updateMany(
       { userId: user._id, usedAt: null },
@@ -133,6 +129,29 @@ export class PasswordResetService {
 
     await this.usersService.setPassword(user._id, newPassword);
     await this.sessionsService.revokeAll(user._id, undefined, 'password');
+  }
+
+  /**
+   * Saatlik sayac tek atomik $inc ile artar: es zamanli istekler sinari
+   * asamaz. Pencere sabit saat dilimidir; sayac belgesi TTL ile silinir.
+   */
+  private async takeHourlySlot(userId: ObjectId): Promise<boolean> {
+    const hour = Math.floor(Date.now() / HOUR_MS);
+    const counter = await this.databaseService
+      .getCatalogDb()
+      .collection<{ _id: string; count: number; expiresAt: Date }>(
+        RATE_LIMITS_COLLECTION,
+      )
+      .findOneAndUpdate(
+        { _id: `password-reset:${userId.toHexString()}:${hour}` },
+        {
+          $inc: { count: 1 },
+          $setOnInsert: { expiresAt: new Date((hour + 2) * HOUR_MS) },
+        },
+        { upsert: true, returnDocument: 'after' },
+      );
+
+    return (counter?.count ?? 0) <= MAX_RESETS_PER_HOUR;
   }
 
   private hash(token: string): string {
