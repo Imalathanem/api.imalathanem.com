@@ -1,11 +1,13 @@
 import { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import { startTestMongo, uniqueDbName } from './test-mongo';
 import * as request from 'supertest';
 import { configureApp } from '../app.setup';
 import { AuthModule } from '../auth/auth.module';
 import { DatabaseModule } from '../database/database.module';
+import { IdempotencyInterceptor } from '../idempotency/idempotency.interceptor';
 import { MailMessage, MailService } from '../mail/mail.service';
 
 /**
@@ -19,7 +21,7 @@ export async function createAuthTestApp(): Promise<{
   close: () => Promise<void>;
 }> {
   const mails: MailMessage[] = [];
-  const mongo = await MongoMemoryServer.create();
+  const mongo = await startTestMongo();
 
   const moduleRef = await Test.createTestingModule({
     imports: [
@@ -30,7 +32,7 @@ export async function createAuthTestApp(): Promise<{
         load: [
           () => ({
             MONGODB_URI: mongo.getUri(),
-            MONGODB_CATALOG_DB: 'test',
+            MONGODB_CATALOG_DB: uniqueDbName(),
             JWT_ACCESS_SECRET: 'test-access-secret',
             NODE_ENV: 'test',
             PANEL_URL: 'https://panel.test',
@@ -40,6 +42,7 @@ export async function createAuthTestApp(): Promise<{
       DatabaseModule,
       AuthModule,
     ],
+    providers: [{ provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor }],
   })
     .overrideProvider(MailService)
     .useValue({

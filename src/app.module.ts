@@ -9,6 +9,7 @@ import { CustomersModule } from './customers/customers.module';
 import { validateEnv } from './config/env.validation';
 import { FilesModule } from './files/files.module';
 import { HealthController } from './health/health.controller';
+import { IdempotencyInterceptor } from './idempotency/idempotency.interceptor';
 import { DatabaseModule } from './database/database.module';
 import { LedgerModule } from './ledger/ledger.module';
 import { OrganizationsModule } from './organizations/organizations.module';
@@ -52,6 +53,12 @@ import { WorkOrdersModule } from './work-orders/work-orders.module';
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,
+    },
+    {
+      // Denetimden once: tekrar gelen istek (ayni Idempotency-Key) islem
+      // yapmadan doner ve denetim kaydina ikinci kez yazilmaz.
+      provide: APP_INTERCEPTOR,
+      useClass: IdempotencyInterceptor,
     },
     {
       // Yazma isteklerini denetim kaydina cevirir; okuma isteklerine dokunmaz.

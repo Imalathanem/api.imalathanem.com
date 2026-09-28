@@ -122,6 +122,9 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     await this.catalogDb
       .collection('rate_limits')
       .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+    await this.catalogDb
+      .collection('idempotency_keys')
+      .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
     // Suresi dolan oturumlar kendiliginden silinir.
     await this.catalogDb
       .collection('sessions')

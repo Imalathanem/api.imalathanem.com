@@ -44,6 +44,14 @@ vardır; eşzamanlı yazmada çakışan istek yeniden dener.
 
 Panel tarafındaki karşılığı `panel/src/lib/permissions.ts`; iki taraf birebir eşleşir.
 
+## Çift kayıt koruması (`Idempotency-Key`)
+
+Kimlikli `POST/PUT/PATCH` isteklerine `Idempotency-Key: <uuid>` başlığı eklenebilir
+(en fazla 100 karakter). İlk yanıt 24 saat saklanır; aynı anahtar tekrar gelirse işlem
+yapılmaz, aynı durum kodu ve gövde döner. Aynı anahtar farklı gövdeyle 422; ilk istek
+hâlâ işleniyorsa 409 (istemci kısa süre sonra tekrar dener). Hatalı yanıtlar saklanmaz.
+Mobil uygulamanın çevrimdışı kuyruğu her işlem için bu başlığı gönderir.
+
 ## Auth
 
 | Metot | Yol | Açıklama |
