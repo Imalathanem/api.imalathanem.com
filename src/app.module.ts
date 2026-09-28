@@ -9,6 +9,7 @@ import { CustomersModule } from './customers/customers.module';
 import { validateEnv } from './config/env.validation';
 import { DevicesModule } from './devices/devices.module';
 import { FilesModule } from './files/files.module';
+import { NotificationsModule } from './notifications/notifications.module';
 import { HealthController } from './health/health.controller';
 import { IdempotencyInterceptor } from './idempotency/idempotency.interceptor';
 import { DatabaseModule } from './database/database.module';
@@ -49,6 +50,7 @@ import { WorkOrdersModule } from './work-orders/work-orders.module';
     ReportsModule,
     FilesModule,
     DevicesModule,
+    NotificationsModule,
   ],
   controllers: [HealthController],
   providers: [
