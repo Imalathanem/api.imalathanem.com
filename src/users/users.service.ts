@@ -20,7 +20,7 @@ import {
   UserRole,
   UserStatus,
 } from './types/user.types';
-import * as argon2 from 'argon2';
+import { hashPassword } from '../auth/password-hash';
 
 /** Kilitten once izin verilen ardisik hatali giris sayisi. */
 export const MAX_FAILED_LOGINS = 5;
@@ -85,7 +85,7 @@ export class UsersService {
       );
     }
 
-    const passwordHash = await argon2.hash(dto.password);
+    const passwordHash = await hashPassword(dto.password);
 
     return this.create({
       organizationId,
@@ -209,7 +209,7 @@ export class UsersService {
 
   /** Yeni sifre; hatali deneme sayaci ve kilit de temizlenir. */
   async setPassword(userId: ObjectId, password: string): Promise<void> {
-    const passwordHash = await argon2.hash(password);
+    const passwordHash = await hashPassword(password);
 
     await this.databaseService
       .getCatalogDb()

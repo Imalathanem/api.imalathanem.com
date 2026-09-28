@@ -18,6 +18,7 @@ import { SessionMeta } from '../sessions/types/session.types';
 import { UserDocument } from '../users/types/user.types';
 import { UsersService } from '../users/users.service';
 import { LoginDto } from './dto/login.dto';
+import { hashPassword } from './password-hash';
 import { RegisterDto } from './dto/register.dto';
 import {
   AccessTokenPayload,
@@ -32,7 +33,7 @@ import {
 let dummyHashPromise: Promise<string> | null = null;
 
 function getDummyHash(): Promise<string> {
-  dummyHashPromise ??= argon2.hash(randomBytes(32).toString('hex'));
+  dummyHashPromise ??= hashPassword(randomBytes(32).toString('hex'));
   return dummyHashPromise;
 }
 
@@ -50,7 +51,7 @@ export class AuthService {
     dto: RegisterDto,
     meta: SessionMeta,
   ): Promise<AuthSessionResponse> {
-    const passwordHash = await argon2.hash(dto.password);
+    const passwordHash = await hashPassword(dto.password);
     const organization = await this.organizationsService.create(
       dto.organizationName,
     );
