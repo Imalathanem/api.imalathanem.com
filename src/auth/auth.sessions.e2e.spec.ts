@@ -1,7 +1,11 @@
 import { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import {
+  startTestMongo,
+  TestMongo,
+  uniqueDbName,
+} from '../test-utils/test-mongo';
 import * as request from 'supertest';
 import { configureApp } from '../app.setup';
 import { DatabaseModule } from '../database/database.module';
@@ -16,12 +20,12 @@ import { REFRESH_COOKIE } from './refresh-cookie';
 describe('Auth oturum akisi (HTTP)', () => {
   jest.setTimeout(120_000);
 
-  let mongo: MongoMemoryServer;
+  let mongo: TestMongo;
   let app: INestApplication;
   let counter = 0;
 
   beforeAll(async () => {
-    mongo = await MongoMemoryServer.create();
+    mongo = await startTestMongo();
 
     const moduleRef = await Test.createTestingModule({
       imports: [
@@ -32,7 +36,7 @@ describe('Auth oturum akisi (HTTP)', () => {
           load: [
             () => ({
               MONGODB_URI: mongo.getUri(),
-              MONGODB_CATALOG_DB: 'test',
+              MONGODB_CATALOG_DB: uniqueDbName(),
               JWT_ACCESS_SECRET: 'test-access-secret',
               NODE_ENV: 'test',
             }),

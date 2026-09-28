@@ -1,4 +1,8 @@
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import {
+  startTestMongo,
+  TestMongo,
+  uniqueDbName,
+} from '../test-utils/test-mongo';
 import { Db, MongoClient, ObjectId } from 'mongodb';
 import { CUSTOMERS_COLLECTION } from '../customers/documents/customer.document';
 import { CustomerDocument } from '../customers/types/customer.types';
@@ -9,7 +13,7 @@ import { LedgerService } from './ledger.service';
 describe('LedgerService syncQuoteFatura', () => {
   jest.setTimeout(120_000);
 
-  let mongo: MongoMemoryServer;
+  let mongo: TestMongo;
   let client: MongoClient;
   let db: Db;
   let service: LedgerService;
@@ -19,9 +23,9 @@ describe('LedgerService syncQuoteFatura', () => {
   const workOrderId = new ObjectId();
 
   beforeAll(async () => {
-    mongo = await MongoMemoryServer.create();
+    mongo = await startTestMongo();
     client = await MongoClient.connect(mongo.getUri());
-    db = client.db('test');
+    db = client.db(uniqueDbName());
 
     await db
       .collection(LEDGER_ENTRIES_COLLECTION)

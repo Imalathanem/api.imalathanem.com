@@ -1,6 +1,10 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import {
+  startTestMongo,
+  TestMongo,
+  uniqueDbName,
+} from '../test-utils/test-mongo';
 import { Db, MongoClient, ObjectId } from 'mongodb';
 import { DatabaseService } from '../database/database.service';
 import { SESSIONS_COLLECTION } from './documents/session.document';
@@ -19,7 +23,7 @@ import { SessionDocument } from './types/session.types';
 describe('SessionsService', () => {
   jest.setTimeout(120_000);
 
-  let mongo: MongoMemoryServer;
+  let mongo: TestMongo;
   let client: MongoClient;
   let db: Db;
   let service: SessionsService;
@@ -39,9 +43,9 @@ describe('SessionsService', () => {
     db.collection<SessionDocument>(SESSIONS_COLLECTION).findOne({ _id: id });
 
   beforeAll(async () => {
-    mongo = await MongoMemoryServer.create();
+    mongo = await startTestMongo();
     client = await MongoClient.connect(mongo.getUri());
-    db = client.db('test');
+    db = client.db(uniqueDbName());
   });
 
   afterAll(async () => {

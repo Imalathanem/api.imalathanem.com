@@ -1,4 +1,8 @@
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import {
+  startTestMongo,
+  TestMongo,
+  uniqueDbName,
+} from '../test-utils/test-mongo';
 import { Db, MongoClient, ObjectId } from 'mongodb';
 import { DatabaseService } from '../database/database.service';
 import { OrganizationsService } from '../organizations/organizations.service';
@@ -18,15 +22,15 @@ import {
 describe('UsersService hatali giris kilidi', () => {
   jest.setTimeout(120_000);
 
-  let mongo: MongoMemoryServer;
+  let mongo: TestMongo;
   let client: MongoClient;
   let db: Db;
   let service: UsersService;
 
   beforeAll(async () => {
-    mongo = await MongoMemoryServer.create();
+    mongo = await startTestMongo();
     client = await MongoClient.connect(mongo.getUri());
-    db = client.db('test');
+    db = client.db(uniqueDbName());
 
     service = new UsersService(
       { getCatalogDb: () => db } as unknown as DatabaseService,

@@ -1,4 +1,8 @@
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import {
+  startTestMongo,
+  TestMongo,
+  uniqueDbName,
+} from '../test-utils/test-mongo';
 import { Db, MongoClient, ObjectId } from 'mongodb';
 import { DatabaseService } from '../database/database.service';
 import { ReportsService } from './reports.service';
@@ -10,7 +14,7 @@ import { ReportsService } from './reports.service';
 describe('ReportsService operasyon ozeti', () => {
   jest.setTimeout(120_000);
 
-  let mongo: MongoMemoryServer;
+  let mongo: TestMongo;
   let client: MongoClient;
   let db: Db;
   let service: ReportsService;
@@ -18,9 +22,9 @@ describe('ReportsService operasyon ozeti', () => {
   const day = 24 * 60 * 60 * 1000;
 
   beforeAll(async () => {
-    mongo = await MongoMemoryServer.create();
+    mongo = await startTestMongo();
     client = await MongoClient.connect(mongo.getUri());
-    db = client.db('test');
+    db = client.db(uniqueDbName());
     service = new ReportsService({
       getCatalogDb: () => db,
     } as unknown as DatabaseService);
