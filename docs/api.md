@@ -74,6 +74,8 @@ gövdeden okunur.
 
 ## Cari (`/customers`)
 
+Tüm uçlar yalnızca `owner` ve `teklif` (bakiye içerir); silme yalnızca `owner`.
+
 Müşteri ve tedarikçi aynı koleksiyonda; `type: 'musteri' | 'tedarikci'`.
 **İş emri ve sevkiyat yalnızca `musteri` tipindeki cariye bağlanabilir.**
 

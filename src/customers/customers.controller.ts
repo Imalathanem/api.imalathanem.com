@@ -29,6 +29,9 @@ import { UpdateCustomerDto } from './dto/update-customer.dto';
 
 @Controller('customers')
 @UseGuards(JwtAuthGuard, RolesGuard)
+// Cari bakiye ve hareket icerir: saha ekibine (usta, sofor) kapali.
+// Metot uzerindeki @Roles bunu daraltir (silme yalnizca owner).
+@Roles('owner', 'teklif')
 export class CustomersController {
   constructor(
     private readonly customersService: CustomersService,

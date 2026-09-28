@@ -1,5 +1,6 @@
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { CustomersController } from '../customers/customers.controller';
 import { ReportsController } from '../reports/reports.controller';
 import { UserRole } from '../users/types/user.types';
 import { WorkOrdersController } from '../work-orders/work-orders.controller';
@@ -51,6 +52,24 @@ describe('Rol erisimi', () => {
 
     it.each<UserRole>(['usta', 'sofor'])('%s goremez', (role) => {
       expect(allowed(ReportsController, handler, role)).toBe(false);
+    });
+  });
+
+  describe('cari okuma uclari (bakiye iceren)', () => {
+    const handlers = {
+      list: CustomersController.prototype.list,
+      stats: CustomersController.prototype.stats,
+      getById: CustomersController.prototype.getById,
+    };
+
+    it.each(Object.entries(handlers))('%s owner ve teklife acik', (_n, h) => {
+      expect(allowed(CustomersController, h, 'owner')).toBe(true);
+      expect(allowed(CustomersController, h, 'teklif')).toBe(true);
+    });
+
+    it.each(Object.entries(handlers))('%s usta ve sofore kapali', (_n, h) => {
+      expect(allowed(CustomersController, h, 'usta')).toBe(false);
+      expect(allowed(CustomersController, h, 'sofor')).toBe(false);
     });
   });
 
