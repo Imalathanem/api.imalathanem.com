@@ -44,6 +44,13 @@ export function validateEnv(
     } else if (/localhost|127\.0\.0\.1/.test(origins)) {
       errors.push('CORS_ORIGINS production ortaminda localhost iceremez.');
     }
+
+    // Sifre sifirlama e-postasindaki baglanti bu adrese gider.
+    if (!/^https:\/\//.test(read('PANEL_URL'))) {
+      errors.push(
+        'PANEL_URL production icin zorunlu ve https olmali (orn. https://panel.imalathanem.com).',
+      );
+    }
   }
 
   if (errors.length > 0) {

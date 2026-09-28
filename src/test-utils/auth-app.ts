@@ -6,6 +6,7 @@ import * as request from 'supertest';
 import { configureApp } from '../app.setup';
 import { AuthModule } from '../auth/auth.module';
 import { DatabaseModule } from '../database/database.module';
+import { MailMessage, MailService } from '../mail/mail.service';
 
 /**
  * Kimlik uclarini gercek MongoDB ve gercek modullerle ayaga kaldirir.
@@ -13,8 +14,11 @@ import { DatabaseModule } from '../database/database.module';
  */
 export async function createAuthTestApp(): Promise<{
   app: INestApplication;
+  /** Gonderilen e-postalar; gercek SMTP yerine buraya dusurulur. */
+  mails: MailMessage[];
   close: () => Promise<void>;
 }> {
+  const mails: MailMessage[] = [];
   const mongo = await MongoMemoryServer.create();
 
   const moduleRef = await Test.createTestingModule({
@@ -29,13 +33,22 @@ export async function createAuthTestApp(): Promise<{
             MONGODB_CATALOG_DB: 'test',
             JWT_ACCESS_SECRET: 'test-access-secret',
             NODE_ENV: 'test',
+            PANEL_URL: 'https://panel.test',
           }),
         ],
       }),
       DatabaseModule,
       AuthModule,
     ],
-  }).compile();
+  })
+    .overrideProvider(MailService)
+    .useValue({
+      isConfigured: () => true,
+      send: async (message: MailMessage) => {
+        mails.push(message);
+      },
+    })
+    .compile();
 
   const app = moduleRef.createNestApplication();
   configureApp(app);
@@ -43,6 +56,7 @@ export async function createAuthTestApp(): Promise<{
 
   return {
     app,
+    mails,
     close: async () => {
       await app.close();
       await mongo.stop();

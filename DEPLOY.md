@@ -40,6 +40,9 @@ tarayıcı ──HTTPS──► [TLS: Cloudflare / Caddy] ──► panel (nginx
 | `JWT_REFRESH_EXPIRES` | `7d` | Hareketsiz oturum ömrü; en fazla 30 gün |
 | `CORS_ORIGINS` | `https://panel.imalathanem.com` | localhost içerirse API açılmaz |
 | `TRUST_PROXY` | `1` | nginx arkasında gerçek IP için (Cloudflare da varsa `2`) |
+| `PANEL_URL` | `https://panel.imalathanem.com` | Şifre sıfırlama bağlantısı; https değilse API açılmaz |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | `smtp.yandex.com.tr`, `587` | Boşsa e-posta gitmez (hata loglanır) |
+| `MAIL_FROM` | `İmalathanem <no-reply@imalathanem.com>` | SMTP hesabının gönderebildiği adres olmalı |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | | Boşsa dosya uçları 503 döner |
 
 Panel imajı: `API_UPSTREAM` (varsayılan `http://api:3000`), derlemede `VITE_SITE_URL`.
@@ -98,5 +101,7 @@ imalathanem.com {
   zararsızdır, istenirse silinebilir:
   `db.users.updateMany({}, { $unset: { refreshTokenHash: "", refreshTokenExpiresAt: "" } })`
 - **Oturumlar** `sessions` koleksiyonundadır; süresi dolanlar TTL index ile kendiliğinden silinir.
-- **Şifresini unutan ekip üyesi:** sahip, Ekip sayfasından "Şifre ver" ile yeni şifre verir.
-  Sahibin kendisi için e-postayla sıfırlama henüz yok (e-posta sağlayıcısı gerekir).
+- **Şifresini unutan:** giriş ekranındaki "Şifremi unuttum" ile e-postaya bağlantı gider (SMTP gerekir).
+  Sahip, ekip üyesine Ekip sayfasından "Şifre ver" ile de yeni şifre verebilir.
+- **E-posta teslim edilebilirliği:** gönderen alan adı için SPF, DKIM ve DMARC kayıtlarını SMTP sağlayıcınızın
+  verdiği değerlerle DNS'e ekleyin; yoksa sıfırlama e-postaları spama düşer.

@@ -35,6 +35,7 @@ describe('validateEnv', () => {
       ...base,
       NODE_ENV: 'production',
       CORS_ORIGINS: 'https://panel.imalathanem.com',
+      PANEL_URL: 'https://panel.imalathanem.com',
     };
 
     it('guclu sir ve gercek alan adiyla acilir', () => {
@@ -57,6 +58,15 @@ describe('validateEnv', () => {
       expect(() =>
         validateEnv({ ...prod, CORS_ORIGINS: 'http://localhost:5173' }),
       ).toThrow(/CORS_ORIGINS/);
+    });
+
+    it('PANEL_URL yoksa veya https degilse acilmaz (e-posta baglantilari)', () => {
+      expect(() => validateEnv({ ...prod, PANEL_URL: '' })).toThrow(
+        /PANEL_URL/,
+      );
+      expect(() =>
+        validateEnv({ ...prod, PANEL_URL: 'http://panel.imalathanem.com' }),
+      ).toThrow(/PANEL_URL/);
     });
 
     it('tum hatalari tek seferde soyler', () => {

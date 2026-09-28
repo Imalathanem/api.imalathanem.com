@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   HttpCode,
+  Logger,
   NotFoundException,
   Param,
   Post,
@@ -20,10 +21,13 @@ import { SessionsService } from '../sessions/sessions.service';
 import { AuthService } from './auth.service';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { PasswordResetService } from './password-reset.service';
 import {
   clearRefreshCookie,
   readRefreshCookie,
@@ -35,8 +39,11 @@ import { AuthSessionResponse, AuthenticatedUser } from './types/auth.types';
 
 @Controller('auth')
 export class AuthController {
+  private readonly logger = new Logger(AuthController.name);
+
   constructor(
     private readonly authService: AuthService,
+    private readonly passwordResetService: PasswordResetService,
     private readonly sessionsService: SessionsService,
     private readonly configService: ConfigService,
   ) {}
@@ -105,6 +112,26 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   me(@CurrentUser() user: AuthenticatedUser) {
     return this.authService.getProfile(user);
+  }
+
+  /**
+   * Yanit her zaman 204 ve aninda doner; e-posta arka planda gider.
+   * Boylece ne yanittan ne de sureden hesabin varligi anlasilir.
+   */
+  @Post('forgot-password')
+  @HttpCode(204)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  forgotPassword(@Body() dto: ForgotPasswordDto): void {
+    void this.passwordResetService.request(dto.email).catch((error) => {
+      this.logger.error('Şifre sıfırlama e-postası gönderilemedi', error);
+    });
+  }
+
+  @Post('reset-password')
+  @HttpCode(204)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async resetPassword(@Body() dto: ResetPasswordDto): Promise<void> {
+    await this.passwordResetService.reset(dto.token, dto.newPassword);
   }
 
   @Post('change-password')

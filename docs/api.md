@@ -56,6 +56,8 @@ Panel tarafındaki karşılığı `panel/src/lib/permissions.ts`; iki taraf bire
 | GET | `/auth/sessions` | Açık oturumlar (cihazlar); `current` mevcut olanı işaretler |
 | DELETE | `/auth/sessions/:id` | Kendi oturumlarından birini kapatır |
 | POST | `/auth/sessions/revoke-others` | Mevcut oturum dışındakileri kapatır |
+| POST | `/auth/forgot-password` | `{ email }`; her zaman 204. Kayıtlı/aktif hesaba 30 dk geçerli, tek kullanımlık bağlantı (saatte en fazla 3) |
+| POST | `/auth/reset-password` | `{ token, newPassword }`; tüm oturumlar kapanır, giriş kilidi kalkar. Geçersiz/süresi dolmuş 400 |
 | POST | `/auth/change-password` | `{ currentPassword, newPassword }`; diğer cihazlar kapanır. Yanlış mevcut şifre 400 |
 
 **Oturumlar.** Her giriş `sessions` koleksiyonunda bir kayıt açar (cihaz başına).
