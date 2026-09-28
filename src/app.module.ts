@@ -7,6 +7,7 @@ import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { CustomersModule } from './customers/customers.module';
 import { validateEnv } from './config/env.validation';
+import { DevicesModule } from './devices/devices.module';
 import { FilesModule } from './files/files.module';
 import { HealthController } from './health/health.controller';
 import { IdempotencyInterceptor } from './idempotency/idempotency.interceptor';
@@ -47,6 +48,7 @@ import { WorkOrdersModule } from './work-orders/work-orders.module';
     ShippingModule,
     ReportsModule,
     FilesModule,
+    DevicesModule,
   ],
   controllers: [HealthController],
   providers: [

@@ -22,6 +22,9 @@ export interface SessionDocument {
   expiresAt: Date;
   revokedAt: Date | null;
   revokeReason: SessionRevokeReason | null;
+  /** Bu cihazin Expo bildirim anahtari; oturumla birlikte gecersizlesir. */
+  pushToken?: string | null;
+  pushPlatform?: 'ios' | 'android' | null;
 }
 
 export interface SessionMeta {

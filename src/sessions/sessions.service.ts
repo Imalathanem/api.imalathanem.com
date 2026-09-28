@@ -214,6 +214,71 @@ export class SessionsService {
     );
   }
 
+  /**
+   * Bildirim anahtari mevcut oturuma yazilir. Ayni anahtar baska oturumda
+   * varsa oradan kaldirilir: telefon el degistirdiyse eski kullaniciya gitmesin.
+   */
+  async setPushToken(
+    sessionId: ObjectId,
+    userId: ObjectId,
+    token: string,
+    platform: 'ios' | 'android',
+  ): Promise<void> {
+    await this.collection().updateMany(
+      { pushToken: token, _id: { $ne: sessionId } },
+      { $set: { pushToken: null, pushPlatform: null } },
+    );
+    await this.collection().updateOne(
+      { _id: sessionId, userId },
+      { $set: { pushToken: token, pushPlatform: platform } },
+    );
+  }
+
+  async clearPushToken(sessionId: ObjectId, userId: ObjectId): Promise<void> {
+    await this.collection().updateOne(
+      { _id: sessionId, userId },
+      { $set: { pushToken: null, pushPlatform: null } },
+    );
+  }
+
+  /** Yalnizca acik (iptal edilmemis, suresi dolmamis) oturumlarin anahtarlari. */
+  async activePushTokens(
+    userIds: ObjectId[],
+  ): Promise<Array<{ token: string; userId: ObjectId }>> {
+    if (userIds.length === 0) {
+      return [];
+    }
+
+    const rows = await this.collection()
+      .find(
+        {
+          userId: { $in: userIds },
+          revokedAt: null,
+          expiresAt: { $gt: this.now() },
+          pushToken: { $type: 'string' },
+        },
+        { projection: { pushToken: 1, userId: 1 } },
+      )
+      .toArray();
+
+    return rows.map((row) => ({
+      token: row.pushToken as string,
+      userId: row.userId,
+    }));
+  }
+
+  /** Expo'nun gecersiz dedigi anahtarlar (uygulama silinmis vb.). */
+  async removePushTokens(tokens: string[]): Promise<void> {
+    if (tokens.length === 0) {
+      return;
+    }
+
+    await this.collection().updateMany(
+      { pushToken: { $in: tokens } },
+      { $set: { pushToken: null, pushPlatform: null } },
+    );
+  }
+
   toResponse(
     session: SessionDocument,
     currentSessionId: string | null,

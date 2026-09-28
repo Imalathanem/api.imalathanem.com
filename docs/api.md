@@ -82,6 +82,16 @@ gövdeden okunur.
 
 **Giriş kilidi.** Aynı hesaba 5 ardışık hatalı şifre 15 dakika kilit (429).
 
+## Cihaz bildirimi (`/devices`)
+
+| Metot | Yol | Notlar |
+|---|---|---|
+| PUT | `/devices/push-token` | `{ token: "ExponentPushToken[...]", platform: "ios"\|"android" }`; mevcut oturuma bağlanır, aynı token başka oturumdaysa oradan kalkar |
+| DELETE | `/devices/push-token` | Bu cihaza bildirim gönderimini kapatır |
+
+Token oturuma bağlı olduğu için çıkış, oturum iptali, şifre değişikliği veya üyenin pasife
+alınmasıyla birlikte o cihaza bildirim gitmesi de durur.
+
 ## Cari (`/customers`)
 
 Tüm uçlar yalnızca `owner` ve `teklif` (bakiye içerir); silme yalnızca `owner`.

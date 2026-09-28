@@ -7,6 +7,7 @@ import * as request from 'supertest';
 import { configureApp } from '../app.setup';
 import { AuthModule } from '../auth/auth.module';
 import { DatabaseModule } from '../database/database.module';
+import { DevicesModule } from '../devices/devices.module';
 import { IdempotencyInterceptor } from '../idempotency/idempotency.interceptor';
 import { MailMessage, MailService } from '../mail/mail.service';
 
@@ -41,6 +42,7 @@ export async function createAuthTestApp(): Promise<{
       }),
       DatabaseModule,
       AuthModule,
+      DevicesModule,
     ],
     providers: [{ provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor }],
   })
