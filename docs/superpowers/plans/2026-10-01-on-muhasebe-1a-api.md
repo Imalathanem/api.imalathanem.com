@@ -4171,6 +4171,8 @@ export interface PaymentDocument {
   organizationId: ObjectId;
   direction: PaymentDirection;
   customerId: ObjectId;
+  /** Listede cari adi icin; olusturma anindaki ad. */
+  customerName: string;
   accountId: ObjectId;
   method: PaymentMethod;
   /** kurus */
@@ -4218,6 +4220,7 @@ export interface PaymentResponse {
   id: string;
   direction: PaymentDirection;
   customerId: string;
+  customerName: string;
   accountId: string;
   method: PaymentMethod;
   amount: number;
@@ -4496,6 +4499,7 @@ describe('PaymentsService', () => {
     });
 
     expect(payment.allocations.map((a) => a.amount)).toEqual([10000, 5000]);
+    expect(service.toResponse(payment).customerName).toBe('Yapı A.Ş.');
     expect(await paid(older)).toBe(10000);
     expect(await paid(newer)).toBe(5000);
     expect(await balance()).toBe(150);
@@ -4831,6 +4835,7 @@ export class PaymentsService {
         organizationId: input.organizationId,
         direction: input.direction,
         customerId: input.customerId,
+        customerName: customer.name,
         accountId: account._id,
         method: input.method,
         amount: input.amount,
@@ -4954,6 +4959,7 @@ export class PaymentsService {
       id: doc._id.toHexString(),
       direction: doc.direction,
       customerId: doc.customerId.toHexString(),
+      customerName: doc.customerName,
       accountId: doc.accountId.toHexString(),
       method: doc.method,
       amount: doc.amount,
