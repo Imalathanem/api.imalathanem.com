@@ -73,7 +73,7 @@ interface InvoiceDocument {
   documentKind: 'ic' | 'efatura' | 'earsiv';
   status: 'taslak' | 'kesildi' | 'gonderiliyor' | 'gonderildi'
         | 'kabul' | 'red' | 'hata' | 'iptal';
-  /** Kesilene kadar null. İç kayıtta IMA2026000001; e-belgede GİB numarası. */
+  /** Kesilene kadar null. İç kayıtta IMA2026000000001; e-belgede GİB numarası. */
   number: string | null;
   /** ETTN; e-belge için ilk gönderim denemesinde bir kez üretilir. */
   uuid: string | null;
@@ -113,6 +113,8 @@ interface InvoiceLine {
   vatExemptionCode: string | null;   // KDV %0 iken zorunlu (GİB istisna listesi)
   withholdingCode: string | null;    // tevkifat kodu (örn. 601…627)
   withholdingRate: number | null;    // 2/10 … 10/10, pay olarak 2..10
+  specialBase: number | null;        // OZELMATRAH: kuruş
+  specialBaseCode: string | null;    // OZELMATRAH: GİB özel matrah kodu
 }
 
 interface InvoiceTotals {
