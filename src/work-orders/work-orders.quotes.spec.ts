@@ -93,6 +93,55 @@ describe('WorkOrdersService teklifler', () => {
       actorName: 'Burak',
     });
 
+  it('kalemli teklifin ara toplam, iskonto ve KDV alanlarini saklar', async () => {
+    const doc = await service.addQuote(organizationId, workOrderId, {
+      title: 'Mutfak',
+      lines: [
+        {
+          productId: null,
+          productName: 'MDF',
+          unit: 'metrekare',
+          width: 2,
+          length: 1,
+          quantity: null,
+          unitPrice: 500,
+          lineTotal: 1000,
+        },
+      ],
+      subtotal: 1000,
+      discount: 100,
+      vatRate: 20,
+      vatAmount: 180,
+      amount: 1080,
+      validUntil: null,
+      note: null,
+      actorName: 'Burak',
+    });
+
+    const response = service.toResponse(doc).quotes[0];
+    expect(response.lines).toHaveLength(1);
+    expect(response).toMatchObject({
+      subtotal: 1000,
+      discount: 100,
+      vatRate: 20,
+      vatAmount: 180,
+      amount: 1080,
+    });
+  });
+
+  it('eski tek tutarli teklif varsayilan alanlarla doner', async () => {
+    const doc = await addQuote(750);
+
+    expect(service.toResponse(doc).quotes[0]).toMatchObject({
+      lines: [],
+      subtotal: 750,
+      discount: 0,
+      vatRate: 0,
+      vatAmount: 0,
+      amount: 750,
+    });
+  });
+
   it('teklif numaralarini sirayla uretir', async () => {
     await addQuote(1000);
     await addQuote(1200);

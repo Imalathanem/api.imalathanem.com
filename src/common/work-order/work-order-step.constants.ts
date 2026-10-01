@@ -26,7 +26,8 @@ export interface OlcuLineItem {
   width: number | null;
   length: number | null;
   quantity: number | null;
-  unitPrice: number;
+  /** Olcu adiminda opsiyonel; fiyat teklifte netlesir. */
+  unitPrice: number | null;
   lineTotal: number;
 }
 
@@ -35,6 +36,7 @@ export interface OlcuStepData {
   /** Eski kayitlar icin serbest metin; satirlar varken ozet olarak da tutulabilir. */
   dimensions: string | null;
   lines: OlcuLineItem[];
+  /** Fiyati girilmis satirlarin toplami; bilgi amacli, teklif olusturmaz. */
   totalAmount: number;
   notes: string | null;
 }

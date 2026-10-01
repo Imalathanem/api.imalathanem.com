@@ -5,6 +5,8 @@ import {
   WorkOrderStepData,
   WorkOrderStepStatus,
 } from '../../common/work-order/work-order-step.constants';
+import { OlcuLineComputed } from '../../common/work-order/olcu-line.utils';
+import { QuoteVatRate } from '../../common/work-order/quote.utils';
 import {
   QuoteStatus,
   WorkOrderSort,
@@ -20,6 +22,16 @@ export interface WorkOrderQuoteDocument {
   /** Is emri icinde sirali teklif numarasi; ekleme sirasinda atomik uretilir. */
   no: number;
   title: string;
+  /**
+   * Kalemler, ara toplam, iskonto ve KDV sonradan eklendi: eski tekliflerde
+   * yok. Eski teklif tek tutarlidir (subtotal = amount, KDV 0).
+   */
+  lines?: OlcuLineComputed[];
+  subtotal?: number;
+  discount?: number;
+  vatRate?: QuoteVatRate;
+  vatAmount?: number;
+  /** Musterinin odeyecegi tutar (KDV dahil); cari ve onay bu tutarla yurur. */
   amount: number;
   validUntil: Date | null;
   note: string | null;
@@ -34,6 +46,11 @@ export interface WorkOrderQuoteResponse {
   id: string;
   no: number;
   title: string;
+  lines: OlcuLineComputed[];
+  subtotal: number;
+  discount: number;
+  vatRate: QuoteVatRate;
+  vatAmount: number;
   amount: number;
   validUntil: string | null;
   note: string | null;
@@ -152,6 +169,12 @@ export interface WorkOrderResponse {
 
 export interface AddQuoteInput {
   title: string;
+  /** Verilmezse kalemsiz teklif: ara toplam = tutar, KDV ve iskonto 0. */
+  lines?: OlcuLineComputed[];
+  subtotal?: number;
+  discount?: number;
+  vatRate?: QuoteVatRate;
+  vatAmount?: number;
   amount: number;
   validUntil: Date | null;
   note: string | null;

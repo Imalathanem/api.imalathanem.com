@@ -216,7 +216,7 @@ interface PaymentDocument {
 
 ### İş emri bağlantısı
 
-- Teklif onaylanınca `syncQuoteFatura` deftere yazmak yerine iş emrine bağlı **taslak satış faturası** oluşturur/günceller (tek kalem: teklif başlığı, tutar KDV hariç kabul edilir, %20 KDV varsayılan — kullanıcı keserken düzeltir). Onay geri alınırsa taslak silinir; fatura kesilmişse dokunulmaz ve iş emri ekranında uyarı görünür.
+- Teklif onaylanınca `syncQuoteFatura` deftere yazmak yerine iş emrine bağlı **taslak satış faturası** oluşturur/günceller (teklif kalemleri faturaya kalem olarak, teklifin `vatRate` oranıyla aktarılır; teklif iskontosu genel iskonto olur. Kalemsiz eski teklifte tek kalem: teklif başlığı, matrah `subtotal − discount`; `vatRate` 0 ise %20 varsayılır — kullanıcı keserken düzeltir. Not 2026-10-01: teklifler artık `lines`, `subtotal`, `discount`, `vatRate`, `vatAmount` taşır ve `amount` KDV dahildir). Onay geri alınırsa taslak silinir; fatura kesilmişse dokunulmaz ve iş emri ekranında uyarı görünür.
 - İş emri muhasebe panelinde: bağlı faturalar, ödeme durumu, "Faturayı kes" ve "Tahsilat al" düğmeleri.
 
 ### API uçları (1A)

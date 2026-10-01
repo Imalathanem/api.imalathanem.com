@@ -21,7 +21,6 @@ import {
   ProcessStep,
 } from '../common/process/process.constants';
 import {
-  OlcuStepData,
   STEP_DATE_FIELDS,
   STEP_TO_STATUS,
   stepProgress,
@@ -482,23 +481,8 @@ export class WorkOrdersService {
       throw new NotFoundException('İş emri bulunamadı');
     }
 
-    if (input.key === 'olcu') {
-      const wasAlreadyComplete = steps[index].status === 'tamamlandi';
-      const olcuData = input.data as OlcuStepData;
-      const totalAmount = olcuData.totalAmount ?? 0;
-      const hasNoQuotes = (current.quotes ?? []).length === 0;
-
-      if (!wasAlreadyComplete && hasNoQuotes && totalAmount >= 0.01) {
-        return this.addQuote(organizationId, id, {
-          title: 'Ölçü tutarı',
-          amount: totalAmount,
-          validUntil: null,
-          note: null,
-          actorName: input.actorName,
-        });
-      }
-    }
-
+    // Olcu kaydi teklif acmaz: teklif formu olcu satirlariyla dolu acilir,
+    // fiyat ve KDV'yi teklifi hazirlayan netlestirir.
     return result;
   }
 
@@ -633,6 +617,11 @@ export class WorkOrdersService {
         id: item.id,
         no: item.no,
         title: item.title,
+        lines: item.lines ?? [],
+        subtotal: item.subtotal ?? item.amount,
+        discount: item.discount ?? 0,
+        vatRate: item.vatRate ?? 0,
+        vatAmount: item.vatAmount ?? 0,
         amount: item.amount,
         validUntil: item.validUntil ? item.validUntil.toISOString() : null,
         note: item.note,
@@ -718,6 +707,11 @@ export class WorkOrdersService {
       id: { $literal: this.newQuoteId() },
       no: quoteNo,
       title: { $literal: input.title },
+      lines: { $literal: input.lines ?? [] },
+      subtotal: { $literal: input.subtotal ?? input.amount },
+      discount: { $literal: input.discount ?? 0 },
+      vatRate: { $literal: input.vatRate ?? 0 },
+      vatAmount: { $literal: input.vatAmount ?? 0 },
       amount: { $literal: input.amount },
       validUntil: { $literal: input.validUntil },
       note: { $literal: input.note },
@@ -896,7 +890,43 @@ export class WorkOrdersService {
 
     await this.syncQuoteLedger(result, actorName);
 
+    if (status === 'onaylandi') {
+      return this.completeTeklifStep(organizationId, result, actorName);
+    }
+
     return result;
+  }
+
+  /**
+   * Teklif onaylaninca teklif adimi ayrica kaydedilmeyi beklemez. Yalnizca
+   * adim sirasi geldiyse (onceki adimlar bitmis) ve henuz tamamlanmadiysa
+   * kaydedilir; aksi halde is emri oldugu gibi doner.
+   */
+  private async completeTeklifStep(
+    organizationId: ObjectId,
+    workOrder: WorkOrderDocument,
+    actorName: string,
+  ): Promise<WorkOrderDocument> {
+    const steps = workOrder.steps ?? [];
+    const index = steps.findIndex((step) => step.key === 'teklif');
+
+    if (index < 0 || steps[index].status === 'tamamlandi') {
+      return workOrder;
+    }
+
+    const blocked = steps
+      .slice(0, index)
+      .some((step) => step.status !== 'tamamlandi');
+
+    if (blocked) {
+      return workOrder;
+    }
+
+    return this.saveStep(organizationId, workOrder._id, {
+      key: 'teklif',
+      data: {},
+      actorName,
+    });
   }
 
   /** Teklifi listeden kaldirir. Onayli teklif silinirse ozet alanlar guncellenir. */

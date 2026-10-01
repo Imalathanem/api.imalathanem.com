@@ -5211,6 +5211,7 @@ git commit -m "feat(api): faturaya baglanan tahsilat/odeme, otomatik dagitim ve 
 **Interfaces:**
 - Produces: `InvoicesService.syncQuoteDraft(input: SyncQuoteDraftInput): Promise<'created' | 'updated' | 'removed' | 'skipped'>`
 - `SyncQuoteDraftInput { organizationId: ObjectId; customerId: ObjectId | null; workOrderId: ObjectId; workOrderCode: string; approvedQuoteId: string | null; approvedAmount: number | null /* TL */; quoteTitle: string | null; actorName: string }`
+- **Not (2026-10-01, plan sonrası değişiklik):** teklifler artık kalemli (`lines`, `subtotal`, `discount`, `vatRate`, `vatAmount`) ve `approvedAmount` **KDV dahil**. Uygularken `approvedAmount` yerine onaylı teklifin kendisini geçir; taslak faturayı teklif kalemleri + `vatRate` + iskontodan kur (bkz. spec "Teklif onaylanınca" maddesi). Aşağıdaki testlerdeki `approvedAmount` beklentilerini buna göre uyarla.
 
 - [ ] **Step 1: Failing test**
 

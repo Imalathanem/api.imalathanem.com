@@ -129,7 +129,7 @@ Pozitif bakiye = alacak. `tone` saklanmaz, bakiyeden türetilir.
 | PATCH | `/work-orders/:id` | |
 | DELETE | `/work-orders/:id` | soft delete |
 | POST | `/work-orders/:id/notes` | `activity`'ye `note` kaydı düşer |
-| POST | `/work-orders/:id/quotes` | `amount` zorunlu; `title`, `validUntil`, `note` opsiyonel |
+| POST | `/work-orders/:id/quotes` | `lines` (ölçü satırı biçiminde, birim fiyat zorunlu) ya da kalemsiz teklifte `amount` (KDV hariç) zorunlu; `discount` (TL), `vatRate` (`0`/`1`/`10`/`20`, varsayılan `0`), `title`, `validUntil`, `note` opsiyonel |
 | PATCH | `/work-orders/:id/quotes/:quoteId` | `status: beklemede \| onaylandi \| reddedildi` |
 | PATCH | `/work-orders/:id/status` | yalnızca bir sonraki duruma |
 | GET | `/work-orders/step-members/:key` | adım ataması için ekip listesi; rol `:key`'den türer |
@@ -173,8 +173,8 @@ bu kayıtlar `PATCH /work-orders/:id/status` akışında kalır, migration yapı
 
 | Adım | Gövde |
 |---|---|
-| `olcu` | `dimensions` zorunlu; `measuredAt`, `notes` opsiyonel |
-| `teklif` | boş — adım, `approvedQuoteId` doluysa tamamlanır |
+| `olcu` | `lines` (ürün + ölçü; `unitPrice` opsiyonel) ya da eski kayıtlar için `dimensions` zorunlu; `measuredAt`, `notes` opsiyonel. Teklif oluşturmaz |
+| `teklif` | boş — adım, `approvedQuoteId` doluysa tamamlanır. Sırası gelmişse teklif onaylanınca kendiliğinden kaydedilir |
 | `imalat` | `assigneeIds` opsiyonel dizi (rolü `usta` ya da `owner`); `notes` opsiyonel. İlk ustanın adı iş emrinin üst düzey `assigneeName` alanına yazılır |
 | `teslimat` | `driverId` opsiyonel (rolü `sofor` ya da `owner`); `notes` opsiyonel |
 | `montaj` | `assigneeIds` opsiyonel dizi (rolü `usta` ya da `owner`); `notes` opsiyonel |
@@ -214,6 +214,11 @@ Ekleme ve karar tek bir aggregation pipeline içinde yapılır:
 - onaylama sırasında önceki onaylı teklif **beklemeye** döner (reddedilmiş sayılmaz)
   ve özet alanlar dizinin son halinden yeniden hesaplanır — dizi ile özet alanlar
   çelişemez.
+
+Tutar alanları: `subtotal` (kalem toplamı ya da girilen tutar) − `discount` = net;
+`vatAmount` = net × `vatRate` / 100; `amount` = net + KDV. Cari ve onay `amount` ile
+yürür. Alanlar sonradan eklendi: eski tekliflerde `lines: []`, `subtotal = amount`,
+KDV ve iskonto `0` döner.
 
 Kullanıcıdan gelen metinler pipeline içinde `$literal` ile sarılır; aksi halde `$` ile
 başlayan bir metin alan yolu olarak yorumlanır.

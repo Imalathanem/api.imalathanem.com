@@ -36,9 +36,11 @@ import {
 import { WorkOrderStepData } from '../common/work-order/work-order-step.constants';
 import {
   normalizeOlcuLines,
+  normalizeQuoteLines,
   summarizeOlcuLines,
   sumOlcuLines,
 } from '../common/work-order/olcu-line.utils';
+import { computeQuoteTotals } from '../common/work-order/quote.utils';
 import { WorkOrderUnit } from '../common/work-order/work-order.constants';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { MemberRole } from '../common/process/process.constants';
@@ -336,12 +338,20 @@ export class WorkOrdersController {
   ) {
     const actorName = await this.resolveActorName(authUser.userId);
 
+    const lines = dto.lines?.length ? normalizeQuoteLines(dto.lines) : [];
+    const totals = computeQuoteTotals({
+      subtotal: lines.length ? sumOlcuLines(lines) : (dto.amount ?? 0),
+      discount: dto.discount ?? 0,
+      vatRate: dto.vatRate ?? 0,
+    });
+
     const doc = await this.workOrdersService.addQuote(
       new ObjectId(authUser.organizationId),
       this.toObjectId(id),
       {
         title: dto.title ?? '',
-        amount: dto.amount,
+        lines,
+        ...totals,
         validUntil: dto.validUntil ? new Date(dto.validUntil) : null,
         note: dto.note ?? null,
         actorName,

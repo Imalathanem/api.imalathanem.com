@@ -8,7 +8,8 @@ export interface OlcuLineInput {
   width?: number | null;
   length?: number | null;
   quantity?: number | null;
-  unitPrice: number;
+  /** Olcu adiminda opsiyonel: fiyat teklifte netlesir. */
+  unitPrice?: number | null;
 }
 
 export interface OlcuLineComputed extends OlcuLineInput {
@@ -18,7 +19,7 @@ export interface OlcuLineComputed extends OlcuLineInput {
   width: number | null;
   length: number | null;
   quantity: number | null;
-  unitPrice: number;
+  unitPrice: number | null;
   lineTotal: number;
 }
 
@@ -50,7 +51,7 @@ export function olcuLineTotal(
     'unit' | 'width' | 'length' | 'quantity' | 'unitPrice'
   >,
 ): number {
-  return roundMoney(olcuLineMeasure(line) * line.unitPrice);
+  return roundMoney(olcuLineMeasure(line) * (line.unitPrice ?? 0));
 }
 
 export function sumOlcuLines(
@@ -66,7 +67,7 @@ export function assertOlcuLineValid(line: OlcuLineInput, index: number): void {
     throw new BadRequestException(`Satır ${row}: ürün adı zorunludur`);
   }
 
-  if (line.unitPrice < 0) {
+  if ((line.unitPrice ?? 0) < 0) {
     throw new BadRequestException(`Satır ${row}: birim fiyat negatif olamaz`);
   }
 
@@ -102,7 +103,7 @@ export function normalizeOlcuLine(line: OlcuLineInput): OlcuLineComputed {
       line.unit === 'metrekare' || line.unit === 'metre'
         ? null
         : (line.quantity ?? null),
-    unitPrice: line.unitPrice,
+    unitPrice: line.unitPrice ?? null,
     lineTotal: 0,
   };
 
@@ -113,6 +114,19 @@ export function normalizeOlcuLine(line: OlcuLineInput): OlcuLineComputed {
 export function normalizeOlcuLines(lines: OlcuLineInput[]): OlcuLineComputed[] {
   return lines.map((line, index) => {
     assertOlcuLineValid(line, index);
+    return normalizeOlcuLine(line);
+  });
+}
+
+/** Teklif kalemleri olcu satiri bicimindedir ama birim fiyat zorunludur. */
+export function normalizeQuoteLines(
+  lines: OlcuLineInput[],
+): OlcuLineComputed[] {
+  return lines.map((line, index) => {
+    assertOlcuLineValid(line, index);
+    if (line.unitPrice === null || line.unitPrice === undefined) {
+      throw new BadRequestException(`Satır ${index + 1}: birim fiyat girin`);
+    }
     return normalizeOlcuLine(line);
   });
 }

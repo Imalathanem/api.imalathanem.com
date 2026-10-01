@@ -41,8 +41,10 @@ export class OlcuLineDto {
   @Min(0)
   quantity?: number | null;
 
+  /** Olcu adiminda opsiyonel; teklif kaleminde zorunluluk serviste aranir. */
+  @IsOptional()
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 }, { message: 'Birim fiyat sayı olmalıdır' })
   @Min(0, { message: 'Birim fiyat negatif olamaz' })
-  unitPrice!: number;
+  unitPrice?: number | null;
 }
