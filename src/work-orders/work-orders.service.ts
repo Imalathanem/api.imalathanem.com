@@ -26,7 +26,7 @@ import {
   stepProgress,
 } from '../common/work-order/work-order-step.constants';
 import { DatabaseService } from '../database/database.service';
-import { LedgerService } from '../ledger/ledger.service';
+import { InvoicesService } from '../invoices/invoices.service';
 import { WORK_ORDERS_COLLECTION } from './documents/work-order.document';
 import {
   AddQuoteInput,
@@ -57,7 +57,7 @@ export class WorkOrdersService {
 
   constructor(
     private readonly databaseService: DatabaseService,
-    private readonly ledgerService: LedgerService,
+    private readonly invoicesService: InvoicesService,
   ) {}
 
   private collection() {
@@ -875,7 +875,7 @@ export class WorkOrdersService {
     }
 
     if (quote.status === 'onaylandi') {
-      await this.syncQuoteLedger(result, input.actorName);
+      await this.syncQuoteInvoice(result, input.actorName);
     }
 
     return result;
@@ -1008,7 +1008,7 @@ export class WorkOrdersService {
       throw new NotFoundException('İş emri bulunamadı');
     }
 
-    await this.syncQuoteLedger(result, actorName);
+    await this.syncQuoteInvoice(result, actorName);
 
     if (status === 'onaylandi') {
       return this.completeTeklifStep(organizationId, result, actorName);
@@ -1136,41 +1136,37 @@ export class WorkOrdersService {
       throw new NotFoundException('İş emri bulunamadı');
     }
 
-    await this.syncQuoteLedger(result, actorName);
+    await this.syncQuoteInvoice(result, actorName);
 
     return result;
   }
 
-  /**
-   * Teklif ozeti ile cari faturasini senkronlar. Hata is emri kararini bozmaz.
-   */
-  private async syncQuoteLedger(
+  /** Onayli teklif ile taslak faturayi senkronlar. Hata is emri kararini bozmaz. */
+  private async syncQuoteInvoice(
     workOrder: WorkOrderDocument,
     actorName: string,
   ): Promise<void> {
     try {
-      const sync = await this.ledgerService.syncQuoteFatura({
+      const approvedQuote =
+        workOrder.quotes?.find(
+          (item) => item.id === workOrder.approvedQuoteId,
+        ) ?? null;
+      const result = await this.invoicesService.syncQuoteDraft({
         organizationId: workOrder.organizationId,
         customerId: workOrder.customerId,
         workOrderId: workOrder._id,
         workOrderCode: workOrder.code,
-        approvedQuoteId: workOrder.approvedQuoteId ?? null,
-        approvedAmount: workOrder.approvedAmount ?? null,
+        approvedQuote,
         actorName,
       });
-
-      if (!sync.ok && sync.reason === 'no_customer') {
+      if (result === 'skipped' && !workOrder.customerId) {
         this.logger.warn(
-          `Muhasebe atlandi: ${workOrder.code} cari müşteri yok`,
-        );
-      } else if (!sync.ok) {
-        this.logger.warn(
-          `Muhasebe senkronu basarisiz: ${workOrder.code} (${sync.reason})`,
+          `Taslak fatura atlandi: ${workOrder.code} cari müşteri yok`,
         );
       }
     } catch (error) {
       this.logger.warn(
-        `Muhasebe senkronu hata: ${workOrder.code} — ${
+        `Taslak fatura senkronu hata: ${workOrder.code} — ${
           error instanceof Error ? error.message : String(error)
         }`,
       );

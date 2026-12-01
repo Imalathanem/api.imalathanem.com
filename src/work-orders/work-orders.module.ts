@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { CustomersModule } from '../customers/customers.module';
-import { LedgerModule } from '../ledger/ledger.module';
+import { InvoicesModule } from '../invoices/invoices.module';
 import { OrganizationsModule } from '../organizations/organizations.module';
 import { StockModule } from '../stock/stock.module';
 import { UsersModule } from '../users/users.module';
@@ -11,7 +11,7 @@ import { WorkOrdersService } from './work-orders.service';
   imports: [
     UsersModule,
     CustomersModule,
-    LedgerModule,
+    InvoicesModule,
     StockModule,
     OrganizationsModule,
   ],

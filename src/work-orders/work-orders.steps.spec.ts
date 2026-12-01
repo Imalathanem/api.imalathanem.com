@@ -37,10 +37,8 @@ describe('WorkOrdersService adimlar', () => {
         getCatalogDb: () => db,
       } as unknown as DatabaseService,
       {
-        syncQuoteFatura: jest
-          .fn()
-          .mockResolvedValue({ ok: true, reason: 'noop' }),
-      } as unknown as import('../ledger/ledger.service').LedgerService,
+        syncQuoteDraft: jest.fn().mockResolvedValue('skipped'),
+      } as unknown as import('../invoices/invoices.service').InvoicesService,
     );
   });
 

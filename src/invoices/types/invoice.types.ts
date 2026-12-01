@@ -11,6 +11,7 @@ import {
 } from '../../common/invoice/invoice.constants';
 import { InvoiceTotals, LineAmounts } from '../../common/invoice/invoice-math';
 import { PaginationInput } from '../../common/pagination/pagination';
+import { WorkOrderQuoteDocument } from '../../work-orders/types/work-order.types';
 
 export interface InvoiceLineDocument {
   id: string;
@@ -156,4 +157,14 @@ export interface InvoiceResponse {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface SyncQuoteDraftInput {
+  organizationId: ObjectId;
+  customerId: ObjectId | null;
+  workOrderId: ObjectId;
+  workOrderCode: string;
+  /** Onayli teklif; onay yoksa null (taslak silinir). Tutarlar TL. */
+  approvedQuote: WorkOrderQuoteDocument | null;
+  actorName: string;
 }

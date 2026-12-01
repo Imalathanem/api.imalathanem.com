@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { randomBytes } from 'crypto';
@@ -21,6 +22,7 @@ import {
 import {
   InvoiceDirection,
   InvoiceType,
+  InvoiceUnit,
   ISSUED_STATUSES,
   PaymentStatus,
 } from '../common/invoice/invoice.constants';
@@ -29,6 +31,9 @@ import {
   validateInvoiceRules,
 } from '../common/invoice/invoice-math';
 import { resolvePagination } from '../common/pagination/pagination';
+import { StockUnit } from '../common/stock/stock.constants';
+import { olcuLineMeasure } from '../common/work-order/olcu-line.utils';
+import { WorkOrderQuoteDocument } from '../work-orders/types/work-order.types';
 import { CUSTOMERS_COLLECTION } from '../customers/documents/customer.document';
 import { CustomerDocument } from '../customers/types/customer.types';
 import { DatabaseService } from '../database/database.service';
@@ -44,10 +49,12 @@ import {
 } from './documents/invoice.document';
 import {
   InvoiceDocument,
+  InvoiceLineInput,
   InvoiceListFilters,
   InvoiceParty,
   InvoiceResponse,
   SaveInvoiceInput,
+  SyncQuoteDraftInput,
 } from './types/invoice.types';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -75,6 +82,75 @@ export function ledgerTypeFor(
   return direction === 'satis' ? 'fatura' : 'alis_faturasi';
 }
 
+const STOCK_TO_INVOICE_UNIT: Record<StockUnit, InvoiceUnit> = {
+  adet: 'C62',
+  kg: 'KGM',
+  metre: 'MTR',
+  metrekare: 'MTK',
+  takim: 'SET',
+};
+
+const toKurus = (tl: number): number => Math.round(tl * 100);
+
+/**
+ * Onayli teklifi fatura kalemlerine cevirir. Kalem ve genel iskontolar
+ * faturanin genel iskontosunda toplanir; matrah teklifle ayni cikar. Kalemsiz
+ * eski teklifler tek kalem olur.
+ */
+export function quoteToInvoiceLines(
+  quote: WorkOrderQuoteDocument,
+  workOrderCode: string,
+): { lines: InvoiceLineInput[]; discountTotal: number } {
+  const vatRate = quote.vatRate ?? 20;
+  const common = {
+    productId: null,
+    discountRate: 0,
+    vatRate,
+    vatExemptionCode: null,
+    withholdingCode: null,
+    withholdingRate: null,
+    specialBase: null,
+    specialBaseCode: null,
+  };
+
+  const quoteLines = (quote.lines ?? []).filter(
+    (line) => (line.unitPrice ?? 0) > 0 && olcuLineMeasure(line) > 0,
+  );
+
+  if (quoteLines.length === 0) {
+    return {
+      lines: [
+        {
+          ...common,
+          description: quote.title
+            ? `${workOrderCode} — ${quote.title}`
+            : `${workOrderCode} teklifi`,
+          quantity: 1,
+          unit: 'C62',
+          unitPrice: toKurus(quote.subtotal ?? quote.amount),
+        },
+      ],
+      discountTotal: toKurus(quote.discount ?? 0),
+    };
+  }
+
+  const lineDiscounts = quoteLines.reduce(
+    (sum, line) => sum + (line.discountAmount ?? 0),
+    0,
+  );
+  return {
+    lines: quoteLines.map((line) => ({
+      ...common,
+      productId: line.productId ?? null,
+      description: line.productName,
+      quantity: olcuLineMeasure(line),
+      unit: STOCK_TO_INVOICE_UNIT[line.unit] ?? 'C62',
+      unitPrice: toKurus(line.unitPrice ?? 0),
+    })),
+    discountTotal: toKurus(lineDiscounts + (quote.discount ?? 0)),
+  };
+}
+
 export function partyFrom(customer: CustomerDocument): InvoiceParty {
   return {
     name: customer.name,
@@ -89,6 +165,8 @@ export function partyFrom(customer: CustomerDocument): InvoiceParty {
 
 @Injectable()
 export class InvoicesService {
+  private readonly logger = new Logger(InvoicesService.name);
+
   constructor(
     private readonly databaseService: DatabaseService,
     private readonly ledgerService: LedgerService,
@@ -418,6 +496,93 @@ export class InvoicesService {
     ]);
 
     return { docs, total };
+  }
+
+  /**
+   * Teklif onayi -> is emrine bagli taslak satis faturasi. Kesilmis fatura
+   * varsa hicbir sey yapmaz; muhasebe karari kullanicinindir.
+   */
+  async syncQuoteDraft(
+    input: SyncQuoteDraftInput,
+  ): Promise<'created' | 'updated' | 'removed' | 'skipped'> {
+    if (!input.customerId) return 'skipped';
+
+    const existing = await this.collection().findOne({
+      organizationId: input.organizationId,
+      workOrderId: input.workOrderId,
+      quoteId: { $ne: null },
+      deletedAt: null,
+      status: { $ne: 'iptal' },
+    });
+
+    if (existing && existing.status !== 'taslak') {
+      this.logger.warn(
+        `Teklif degisti ama ${input.workOrderCode} faturasi kesilmis; taslak guncellenmedi`,
+      );
+      return 'skipped';
+    }
+
+    const quote = input.approvedQuote;
+    if (!quote || quote.amount <= 0) {
+      if (!existing) return 'skipped';
+      await this.collection().updateOne(
+        { _id: existing._id, status: 'taslak' },
+        { $set: { deletedAt: new Date(), updatedAt: new Date() } },
+      );
+      return 'removed';
+    }
+
+    const customer = await this.customers().findOne({
+      _id: input.customerId,
+      organizationId: input.organizationId,
+      deletedAt: null,
+    });
+    // Doviz caride kur kullanicidan gelmeli; taslak uydurulmaz, elle kesilir.
+    if (!customer || resolveCurrency(customer.currency) !== 'TRY') {
+      return 'skipped';
+    }
+
+    const { lines, discountTotal } = quoteToInvoiceLines(
+      quote,
+      input.workOrderCode,
+    );
+    const draftInput: SaveInvoiceInput = {
+      organizationId: input.organizationId,
+      direction: 'satis',
+      type: 'SATIS',
+      customerId: input.customerId,
+      issueDate: existing?.issueDate ?? new Date(),
+      dueDate: null,
+      currency: 'TRY',
+      exchangeRate: null,
+      lines,
+      discountTotal,
+      workOrderId: input.workOrderId,
+      refInvoiceId: null,
+      note: `${input.workOrderCode} — Teklif #${quote.no}`,
+      actorName: input.actorName,
+    };
+
+    if (existing) {
+      await this.collection().updateOne(
+        { _id: existing._id, status: 'taslak' },
+        {
+          $set: {
+            ...this.buildBody(draftInput, customer),
+            quoteId: quote.id,
+            updatedAt: new Date(),
+          },
+        },
+      );
+      return 'updated';
+    }
+
+    const created = await this.createDraft(draftInput);
+    await this.collection().updateOne(
+      { _id: created._id },
+      { $set: { quoteId: quote.id } },
+    );
+    return 'created';
   }
 
   toResponse(doc: InvoiceDocument): InvoiceResponse {
