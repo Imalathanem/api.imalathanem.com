@@ -1,9 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { Db, ObjectId } from 'mongodb';
 import { resolveCurrency } from '../common/customer/customer.constants';
+import {
+  PROCESS_STEPS,
+  ProcessStep,
+} from '../common/process/process.constants';
 import { PRODUCTION_STATUSES } from '../common/production/production.constants';
 import { SHIPMENT_STATUSES } from '../common/shipping/shipping.constants';
-import { WORK_ORDER_STATUSES } from '../common/work-order/work-order.constants';
+import {
+  WORK_ORDER_STATUSES,
+  WorkOrderStatus,
+} from '../common/work-order/work-order.constants';
 import { DatabaseService } from '../database/database.service';
 import {
   CountByKey,
@@ -13,11 +20,16 @@ import {
   MonthlyCount,
   OperationsSummaryResponse,
   ReportSummaryResponse,
+  UpcomingWorkOrderRow,
+  WeeklyFlow,
 } from './types/report.types';
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
 const DEFAULT_RANGE_MONTHS = 12;
 const TOP_ROWS = 5;
+const UPCOMING_DAYS = 7;
+const UPCOMING_ROWS = 8;
+const WEEKLY_WEEKS = 8;
 
 interface StatusBucket {
   _id: string;
@@ -89,23 +101,147 @@ export class ReportsService {
   async getOperations(
     organizationId: ObjectId,
   ): Promise<OperationsSummaryResponse> {
-    const [overdueWorkOrders, stock] = await Promise.all([
-      this.db()
-        .collection('work_orders')
-        .countDocuments({
-          organizationId,
-          deletedAt: null,
-          status: { $ne: 'tamamlandi' },
-          dueDate: { $lt: new Date() },
-        }),
-      this.stockSection(organizationId),
-    ]);
+    const now = new Date();
+    const collection = this.db().collection('work_orders');
+    const open = {
+      organizationId,
+      deletedAt: null,
+      status: { $ne: 'tamamlandi' },
+    };
+
+    const [overdueWorkOrders, stock, byStep, upcoming, weekly] =
+      await Promise.all([
+        collection.countDocuments({ ...open, dueDate: { $lt: now } }),
+        this.stockSection(organizationId),
+        this.openByStep(organizationId),
+        collection
+          .find(
+            {
+              ...open,
+              dueDate: {
+                $ne: null,
+                $lte: new Date(now.getTime() + UPCOMING_DAYS * MS_PER_DAY),
+              },
+            },
+            {
+              projection: {
+                code: 1,
+                title: 1,
+                customerName: 1,
+                dueDate: 1,
+                status: 1,
+                progress: 1,
+              },
+            },
+          )
+          .sort({ dueDate: 1 })
+          .limit(UPCOMING_ROWS)
+          .toArray(),
+        this.weeklyFlow(organizationId, now),
+      ]);
 
     return {
       overdueWorkOrders,
       criticalStock: stock.criticalCount,
       emptyStock: stock.emptyCount,
+      byStep,
+      upcoming: upcoming.map<UpcomingWorkOrderRow>((row) => ({
+        id: row._id.toHexString(),
+        code: row.code as string,
+        title: (row.title as string | undefined) ?? '',
+        customerName: row.customerName as string,
+        dueDate: (row.dueDate as Date).toISOString(),
+        status: row.status as WorkOrderStatus,
+        progress: (row.progress as number | undefined) ?? 0,
+      })),
+      weekly,
+      critical: stock.critical,
     };
+  }
+
+  /** Adimi olmayan eski kayitlar sayilmaz; sihirbaz yok, adim da yok. */
+  private async openByStep(
+    organizationId: ObjectId,
+  ): Promise<CountByKey<ProcessStep>[]> {
+    const buckets = await this.db()
+      .collection('work_orders')
+      .aggregate<StatusBucket>([
+        {
+          $match: {
+            organizationId,
+            deletedAt: null,
+            status: { $ne: 'tamamlandi' },
+          },
+        },
+        {
+          $project: {
+            current: {
+              $first: {
+                $filter: {
+                  input: { $ifNull: ['$steps', []] },
+                  as: 'step',
+                  cond: { $ne: ['$$step.status', 'tamamlandi'] },
+                },
+              },
+            },
+          },
+        },
+        { $match: { 'current.key': { $type: 'string' } } },
+        { $group: { _id: '$current.key', count: { $sum: 1 } } },
+      ])
+      .toArray();
+
+    return this.toCounts(buckets, PROCESS_STEPS);
+  }
+
+  /**
+   * Haftalar pazartesi baslar. Ayri bir tamamlanma tarihi tutulmadigi icin
+   * tamamlanan isin haftasi updatedAt'ten alinir (avgCompletionDays ile ayni
+   * yaklasim).
+   */
+  private async weeklyFlow(
+    organizationId: ObjectId,
+    now: Date,
+  ): Promise<WeeklyFlow[]> {
+    const firstWeek = startOfWeek(now);
+    firstWeek.setDate(firstWeek.getDate() - (WEEKLY_WEEKS - 1) * 7);
+
+    const rows = await this.db()
+      .collection('work_orders')
+      .find(
+        {
+          organizationId,
+          deletedAt: null,
+          $or: [
+            { createdAt: { $gte: firstWeek } },
+            { status: 'tamamlandi', updatedAt: { $gte: firstWeek } },
+          ],
+        },
+        { projection: { status: 1, createdAt: 1, updatedAt: 1 } },
+      )
+      .toArray();
+
+    const weeks: WeeklyFlow[] = [];
+    for (let index = 0; index < WEEKLY_WEEKS; index++) {
+      const start = new Date(firstWeek);
+      start.setDate(start.getDate() + index * 7);
+      weeks.push({ weekStart: toDateKey(start), created: 0, completed: 0 });
+    }
+    const weekOf = (date: Date | undefined) =>
+      date && date >= firstWeek
+        ? weeks.find((week) => week.weekStart === toDateKey(startOfWeek(date)))
+        : undefined;
+
+    for (const row of rows) {
+      const created = weekOf(row.createdAt as Date | undefined);
+      if (created) created.created++;
+      if (row.status === 'tamamlandi') {
+        const completed = weekOf(row.updatedAt as Date | undefined);
+        if (completed) completed.completed++;
+      }
+    }
+
+    return weeks;
   }
 
   private rangeMatch(organizationId: ObjectId, from: Date, to: Date) {
@@ -298,4 +434,18 @@ export class ReportsService {
         })),
     };
   }
+}
+
+function startOfWeek(date: Date): Date {
+  const start = new Date(date);
+  start.setHours(0, 0, 0, 0);
+  // getDay: pazar 0. Pazartesiye geri sar.
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+  return start;
+}
+
+function toDateKey(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
 }

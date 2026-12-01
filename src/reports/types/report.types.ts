@@ -1,4 +1,5 @@
 import { Currency } from '../../common/customer/customer.constants';
+import { ProcessStep } from '../../common/process/process.constants';
 import { ProductionStatus } from '../../common/production/production.constants';
 import { ShipmentStatus } from '../../common/shipping/shipping.constants';
 import { WorkOrderStatus } from '../../common/work-order/work-order.constants';
@@ -69,4 +70,28 @@ export interface OperationsSummaryResponse {
   overdueWorkOrders: number;
   criticalStock: number;
   emptyStock: number;
+  /** Acik islerin su an bekledigi adim: ilk tamamlanmamis adim. */
+  byStep: CountByKey<ProcessStep>[];
+  /** Termini gecmis ya da onumuzdeki gunlerde dolacak acik isler. */
+  upcoming: UpcomingWorkOrderRow[];
+  /** Son haftalarda acilan ve tamamlanan is sayisi, eskiden yeniye. */
+  weekly: WeeklyFlow[];
+  critical: CriticalStockRow[];
+}
+
+export interface UpcomingWorkOrderRow {
+  id: string;
+  code: string;
+  title: string;
+  customerName: string;
+  dueDate: string;
+  status: WorkOrderStatus;
+  progress: number;
+}
+
+export interface WeeklyFlow {
+  /** Haftanin pazartesisi, YYYY-MM-DD */
+  weekStart: string;
+  created: number;
+  completed: number;
 }
