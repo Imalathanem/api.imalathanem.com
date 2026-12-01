@@ -6,7 +6,10 @@ import {
   WorkOrderStepStatus,
 } from '../../common/work-order/work-order-step.constants';
 import { OlcuLineComputed } from '../../common/work-order/olcu-line.utils';
-import { DiscountType, QuoteVatRate } from '../../common/work-order/quote.utils';
+import {
+  DiscountType,
+  QuoteVatRate,
+} from '../../common/work-order/quote.utils';
 import {
   QuoteStatus,
   WorkOrderSort,
