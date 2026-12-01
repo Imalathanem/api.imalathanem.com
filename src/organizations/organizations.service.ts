@@ -15,6 +15,7 @@ import { ORGANIZATIONS_COLLECTION } from './documents/organization.document';
 import {
   OrganizationDocument,
   OrganizationResponse,
+  OrganizationBilling,
 } from './types/organization.types';
 
 @Injectable()
@@ -86,6 +87,26 @@ export class OrganizationsService {
     return this.withProcessDefaults(result);
   }
 
+  async updateBilling(
+    id: ObjectId,
+    billing: OrganizationBilling,
+  ): Promise<OrganizationDocument> {
+    const result = await this.databaseService
+      .getCatalogDb()
+      .collection<OrganizationDocument>(ORGANIZATIONS_COLLECTION)
+      .findOneAndUpdate(
+        { _id: id },
+        { $set: { billing, updatedAt: new Date() } },
+        { returnDocument: 'after' },
+      );
+
+    if (!result) {
+      throw new NotFoundException('Firma bulunamadı');
+    }
+
+    return this.withProcessDefaults(result);
+  }
+
   toResponse(organization: OrganizationDocument): OrganizationResponse {
     const processSteps = organization.processSteps ?? null;
 
@@ -98,6 +119,7 @@ export class OrganizationsService {
         ? organization.processConfiguredAt.toISOString()
         : null,
       availableRoles: getAvailableRoles(processSteps),
+      billing: organization.billing ?? null,
     };
   }
 
