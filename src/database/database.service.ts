@@ -171,5 +171,17 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     await this.catalogDb
       .collection('counters')
       .createIndex({ organizationId: 1, key: 1 }, { unique: true });
+    await this.catalogDb
+      .collection('cash_accounts')
+      .createIndex({ organizationId: 1, archivedAt: 1 });
+    await this.catalogDb
+      .collection('cash_accounts')
+      .createIndex(
+        { organizationId: 1, isDefault: 1 },
+        { unique: true, partialFilterExpression: { isDefault: true } },
+      );
+    await this.catalogDb
+      .collection('cash_movements')
+      .createIndex({ organizationId: 1, accountId: 1, at: -1 });
   }
 }
