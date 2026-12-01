@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { StockUnit } from '../stock/stock.constants';
+import { DiscountType, resolveDiscountAmount } from './quote.utils';
 
 export interface OlcuLineInput {
   productId?: string | null;
@@ -10,6 +11,9 @@ export interface OlcuLineInput {
   quantity?: number | null;
   /** Olcu adiminda opsiyonel: fiyat teklifte netlesir. */
   unitPrice?: number | null;
+  /** Yalnizca teklif kaleminde: kalem iskontosu (tutar TL ya da yuzde). */
+  discountType?: DiscountType | null;
+  discountValue?: number | null;
 }
 
 export interface OlcuLineComputed extends OlcuLineInput {
@@ -20,7 +24,10 @@ export interface OlcuLineComputed extends OlcuLineInput {
   length: number | null;
   quantity: number | null;
   unitPrice: number | null;
+  /** Kalem iskontosu dusulmus net tutar. */
   lineTotal: number;
+  /** Yalnizca iskontolu kalemde dolu. */
+  discountAmount?: number;
 }
 
 function roundMoney(value: number): number {
@@ -52,6 +59,28 @@ export function olcuLineTotal(
   >,
 ): number {
   return roundMoney(olcuLineMeasure(line) * (line.unitPrice ?? 0));
+}
+
+/** Kalem iskontosu dusulmus tutar ve iskonto (TL). */
+export function olcuLineNet(
+  line: Pick<
+    OlcuLineInput,
+    | 'unit'
+    | 'width'
+    | 'length'
+    | 'quantity'
+    | 'unitPrice'
+    | 'discountType'
+    | 'discountValue'
+  >,
+): { lineTotal: number; discountAmount: number } {
+  const gross = olcuLineTotal(line);
+  const discountAmount = resolveDiscountAmount(
+    gross,
+    line.discountType,
+    line.discountValue,
+  );
+  return { lineTotal: roundMoney(gross - discountAmount), discountAmount };
 }
 
 export function sumOlcuLines(
@@ -107,7 +136,17 @@ export function normalizeOlcuLine(line: OlcuLineInput): OlcuLineComputed {
     lineTotal: 0,
   };
 
-  normalized.lineTotal = olcuLineTotal(normalized);
+  const { lineTotal, discountAmount } = olcuLineNet({
+    ...normalized,
+    discountType: line.discountType,
+    discountValue: line.discountValue,
+  });
+  normalized.lineTotal = lineTotal;
+  if (discountAmount > 0) {
+    normalized.discountType = line.discountType ?? 'tutar';
+    normalized.discountValue = line.discountValue ?? 0;
+    normalized.discountAmount = discountAmount;
+  }
   return normalized;
 }
 

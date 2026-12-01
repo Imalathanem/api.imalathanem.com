@@ -338,27 +338,52 @@ export class WorkOrdersController {
   ) {
     const actorName = await this.resolveActorName(authUser.userId);
 
+    const doc = await this.workOrdersService.addQuote(
+      new ObjectId(authUser.organizationId),
+      this.toObjectId(id),
+      { ...this.buildQuoteInput(dto), actorName },
+    );
+
+    return this.workOrdersService.toResponse(doc);
+  }
+
+  @Put(':id/quotes/:quoteId')
+  @Roles('owner', 'teklif')
+  async updateQuote(
+    @CurrentUser() authUser: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('quoteId') quoteId: string,
+    @Body() dto: CreateQuoteDto,
+  ) {
+    const actorName = await this.resolveActorName(authUser.userId);
+
+    const doc = await this.workOrdersService.updateQuote(
+      new ObjectId(authUser.organizationId),
+      this.toObjectId(id),
+      quoteId,
+      { ...this.buildQuoteInput(dto), actorName },
+    );
+
+    return this.workOrdersService.toResponse(doc);
+  }
+
+  private buildQuoteInput(dto: CreateQuoteDto) {
     const lines = dto.lines?.length ? normalizeQuoteLines(dto.lines) : [];
     const totals = computeQuoteTotals({
       subtotal: lines.length ? sumOlcuLines(lines) : (dto.amount ?? 0),
       discount: dto.discount ?? 0,
+      discountType: dto.discountType,
+      discountValue: dto.discountValue,
       vatRate: dto.vatRate ?? 0,
     });
 
-    const doc = await this.workOrdersService.addQuote(
-      new ObjectId(authUser.organizationId),
-      this.toObjectId(id),
-      {
-        title: dto.title ?? '',
-        lines,
-        ...totals,
-        validUntil: dto.validUntil ? new Date(dto.validUntil) : null,
-        note: dto.note ?? null,
-        actorName,
-      },
-    );
-
-    return this.workOrdersService.toResponse(doc);
+    return {
+      title: dto.title ?? '',
+      lines,
+      ...totals,
+      validUntil: dto.validUntil ? new Date(dto.validUntil) : null,
+      note: dto.note ?? null,
+    };
   }
 
   @Delete(':id/quotes/:quoteId')

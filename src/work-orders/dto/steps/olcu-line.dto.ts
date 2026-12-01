@@ -8,6 +8,10 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import {
+  DISCOUNT_TYPES,
+  DiscountType,
+} from '../../../common/work-order/quote.utils';
 import { STOCK_UNITS, StockUnit } from '../../../common/stock/stock.constants';
 
 export class OlcuLineDto {
@@ -47,4 +51,15 @@ export class OlcuLineDto {
   @IsNumber({ maxDecimalPlaces: 2 }, { message: 'Birim fiyat sayı olmalıdır' })
   @Min(0, { message: 'Birim fiyat negatif olamaz' })
   unitPrice?: number | null;
+
+  /** Yalnizca teklif kaleminde kullanilir. */
+  @IsOptional()
+  @IsIn(DISCOUNT_TYPES, { message: 'Geçersiz iskonto türü' })
+  discountType?: DiscountType | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: 'İskonto sayı olmalıdır' })
+  @Min(0, { message: 'İskonto negatif olamaz' })
+  discountValue?: number | null;
 }

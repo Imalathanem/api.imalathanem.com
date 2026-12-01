@@ -52,3 +52,29 @@ describe('teklif hesaplari', () => {
     ).toThrow('Satır 1: birim fiyat girin');
   });
 });
+
+describe('computeQuoteTotals — yüzde / tutar iskonto', () => {
+  it('yüzde iskontoyu ara toplam üzerinden hesaplar', () => {
+    const totals = computeQuoteTotals({
+      subtotal: 1000,
+      discount: 0,
+      discountType: 'yuzde',
+      discountValue: 10,
+      vatRate: 20,
+    });
+    expect(totals.discount).toBe(100);
+    expect(totals.amount).toBe(1080);
+  });
+
+  it('yüzde 100’ü aşarsa reddeder', () => {
+    expect(() =>
+      computeQuoteTotals({
+        subtotal: 1000,
+        discount: 0,
+        discountType: 'yuzde',
+        discountValue: 101,
+        vatRate: 0,
+      }),
+    ).toThrow();
+  });
+});

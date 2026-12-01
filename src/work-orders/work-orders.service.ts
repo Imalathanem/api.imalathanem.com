@@ -620,6 +620,8 @@ export class WorkOrdersService {
         lines: item.lines ?? [],
         subtotal: item.subtotal ?? item.amount,
         discount: item.discount ?? 0,
+        discountType: item.discountType,
+        discountValue: item.discountValue,
         vatRate: item.vatRate ?? 0,
         vatAmount: item.vatAmount ?? 0,
         amount: item.amount,
@@ -710,6 +712,12 @@ export class WorkOrdersService {
       lines: { $literal: input.lines ?? [] },
       subtotal: { $literal: input.subtotal ?? input.amount },
       discount: { $literal: input.discount ?? 0 },
+      ...(input.discountValue !== undefined
+        ? {
+            discountType: { $literal: input.discountType ?? 'tutar' },
+            discountValue: { $literal: input.discountValue },
+          }
+        : {}),
       vatRate: { $literal: input.vatRate ?? 0 },
       vatAmount: { $literal: input.vatAmount ?? 0 },
       amount: { $literal: input.amount },
@@ -756,6 +764,118 @@ export class WorkOrdersService {
 
     if (!result) {
       throw new NotFoundException('İş emri bulunamadı');
+    }
+
+    return result;
+  }
+
+  /**
+   * Teklifin icerigini (kalemler, tutar, iskonto, KDV, not) gunceller; no,
+   * durum ve karar bilgisi korunur. Onayli teklif duzenlenirse onayli tutar
+   * ve cari fatura da yeni tutara gore guncellenir.
+   */
+  async updateQuote(
+    organizationId: ObjectId,
+    id: ObjectId,
+    quoteId: string,
+    input: AddQuoteInput,
+  ): Promise<WorkOrderDocument> {
+    const current = await this.findById(organizationId, id);
+    const quote = (current.quotes ?? []).find((item) => item.id === quoteId);
+
+    if (!quote) {
+      throw new NotFoundException('Teklif bulunamadı');
+    }
+
+    const now = new Date();
+    const changes = {
+      title: { $literal: input.title },
+      lines: { $literal: input.lines ?? [] },
+      subtotal: { $literal: input.subtotal ?? input.amount },
+      discount: { $literal: input.discount ?? 0 },
+      ...(input.discountValue !== undefined
+        ? {
+            discountType: { $literal: input.discountType ?? 'tutar' },
+            discountValue: { $literal: input.discountValue },
+          }
+        : {}),
+      vatRate: { $literal: input.vatRate ?? 0 },
+      vatAmount: { $literal: input.vatAmount ?? 0 },
+      amount: { $literal: input.amount },
+      validUntil: { $literal: input.validUntil },
+      note: { $literal: input.note },
+    };
+
+    const activityEntry = {
+      id: { $literal: this.newActivityId() },
+      at: { $literal: now },
+      actorName: { $literal: input.actorName },
+      type: { $literal: 'quote' },
+      message: {
+        $literal: `Teklif #${quote.no} düzenlendi: ${formatQuoteAmountTr(input.amount)}`,
+      },
+    };
+
+    const approved = {
+      $filter: {
+        input: '$quotes',
+        as: 'quote',
+        cond: { $eq: ['$$quote.status', 'onaylandi'] },
+      },
+    };
+
+    const result = await this.collection().findOneAndUpdate(
+      { _id: id, organizationId, deletedAt: null },
+      [
+        {
+          $set: {
+            quotes: {
+              $map: {
+                input: { $ifNull: ['$quotes', []] },
+                as: 'quote',
+                in: {
+                  $cond: [
+                    { $eq: ['$$quote.id', { $literal: quoteId }] },
+                    { $mergeObjects: ['$$quote', changes] },
+                    '$$quote',
+                  ],
+                },
+              },
+            },
+          },
+        },
+        {
+          $set: {
+            approvedAmount: {
+              $ifNull: [
+                {
+                  $first: {
+                    $map: {
+                      input: approved,
+                      as: 'quote',
+                      in: '$$quote.amount',
+                    },
+                  },
+                },
+                null,
+              ],
+            },
+            activity: {
+              $concatArrays: [[activityEntry], { $ifNull: ['$activity', []] }],
+            },
+            updatedAt: now,
+          },
+        },
+      ],
+      { returnDocument: 'after' },
+    );
+
+    if (!result) {
+      throw new NotFoundException('İş emri bulunamadı');
+    }
+
+    if (quote.status === 'onaylandi') {
+      await this.syncQuoteLedger(result, input.actorName);
     }
 
     return result;

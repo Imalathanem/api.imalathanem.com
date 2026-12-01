@@ -67,3 +67,31 @@ describe('olcuLine utils', () => {
     ).toThrow('en ve boy');
   });
 });
+
+describe('normalizeOlcuLine — kalem iskontosu', () => {
+  it('yüzde iskontoyu satır tutarından düşer', () => {
+    const line = normalizeOlcuLine({
+      productName: 'MDF',
+      unit: 'adet',
+      quantity: 2,
+      unitPrice: 500,
+      discountType: 'yuzde',
+      discountValue: 10,
+    });
+    expect(line.lineTotal).toBe(900);
+    expect(line.discountAmount).toBe(100);
+  });
+
+  it('tutar iskontosu satır tutarını aşamaz', () => {
+    expect(() =>
+      normalizeOlcuLine({
+        productName: 'MDF',
+        unit: 'adet',
+        quantity: 1,
+        unitPrice: 100,
+        discountType: 'tutar',
+        discountValue: 150,
+      }),
+    ).toThrow();
+  });
+});

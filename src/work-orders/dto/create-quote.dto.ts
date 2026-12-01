@@ -14,6 +14,8 @@ import {
 } from 'class-validator';
 import { Trim } from '../../common/transform/trim';
 import {
+  DISCOUNT_TYPES,
+  DiscountType,
   QUOTE_VAT_RATES,
   QuoteVatRate,
 } from '../../common/work-order/quote.utils';
@@ -49,6 +51,17 @@ export class CreateQuoteDto {
   @IsNumber({ maxDecimalPlaces: 2 }, { message: 'İskonto sayı olmalıdır' })
   @Min(0, { message: 'İskonto negatif olamaz' })
   discount?: number;
+
+  /** Genel iskonto: `discountType` tutar (TL) ya da yuzde; `discount`'u gecersiz kilar. */
+  @IsOptional()
+  @IsIn(DISCOUNT_TYPES, { message: 'Geçersiz iskonto türü' })
+  discountType?: DiscountType;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: 'İskonto sayı olmalıdır' })
+  @Min(0, { message: 'İskonto negatif olamaz' })
+  discountValue?: number;
 
   /** Eski istemciler gondermez: KDV eklenmemis (0) sayilir. */
   @IsOptional()

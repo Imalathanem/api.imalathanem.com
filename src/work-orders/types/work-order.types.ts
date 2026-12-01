@@ -6,7 +6,7 @@ import {
   WorkOrderStepStatus,
 } from '../../common/work-order/work-order-step.constants';
 import { OlcuLineComputed } from '../../common/work-order/olcu-line.utils';
-import { QuoteVatRate } from '../../common/work-order/quote.utils';
+import { DiscountType, QuoteVatRate } from '../../common/work-order/quote.utils';
 import {
   QuoteStatus,
   WorkOrderSort,
@@ -29,6 +29,8 @@ export interface WorkOrderQuoteDocument {
   lines?: OlcuLineComputed[];
   subtotal?: number;
   discount?: number;
+  discountType?: DiscountType;
+  discountValue?: number;
   vatRate?: QuoteVatRate;
   vatAmount?: number;
   /** Musterinin odeyecegi tutar (KDV dahil); cari ve onay bu tutarla yurur. */
@@ -49,6 +51,8 @@ export interface WorkOrderQuoteResponse {
   lines: OlcuLineComputed[];
   subtotal: number;
   discount: number;
+  discountType?: DiscountType;
+  discountValue?: number;
   vatRate: QuoteVatRate;
   vatAmount: number;
   amount: number;
@@ -173,6 +177,8 @@ export interface AddQuoteInput {
   lines?: OlcuLineComputed[];
   subtotal?: number;
   discount?: number;
+  discountType?: DiscountType;
+  discountValue?: number;
   vatRate?: QuoteVatRate;
   vatAmount?: number;
   amount: number;
