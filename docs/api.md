@@ -115,8 +115,59 @@ Zorunlu tek alan `name` (ad soyad ya da unvan). `phone`, `city`, `address` ve
 doğrulaması bilerek yapılmıyor. Bu alanlar sonradan eklendi, eski kayıtlarda
 yok; yanıtta `''` olarak döner, migration gerekmedi.
 
-Bakiye `$inc` ile atomik güncellenir. İşaret kuralı: fatura ve ödeme `+`, tahsilat `−`.
+Fatura alanları (`taxOffice`, `district`, `email`, `paymentTermDays`) da opsiyoneldir;
+`paymentTermDays` (0–365) fatura formunda vade tarihini doldurur.
+
+Bakiye `$inc` ile atomik güncellenir. İşaret kuralı: satış faturası, ödeme, alış
+iadesi ve `ters_kayit` `+`; tahsilat, alış faturası, satış iadesi ve `iptal` `−`.
 Pozitif bakiye = alacak. `tone` saklanmaz, bakiyeden türetilir.
+
+`POST /customers/:id/transactions` mobil uygulama için korunur; panel tahsilat ve
+ödemeyi `/payments` ile yapar.
+
+## Ön muhasebe
+
+Uçların hepsi `owner` ve `teklif` rolüne açık. **Bu uçlarda tüm tutarlar kuruş
+cinsinden tam sayıdır** (istek ve yanıt). Cari defteri (`ledger_entries.amount`)
+TL ondalık kalır. Çok belgeli yazmalar tek MongoDB transaction'ında yapılır
+(replica set gerekir).
+
+### Faturalar (`/invoices`)
+
+| Metot | Yol | Notlar |
+|---|---|---|
+| GET | `/invoices` | `direction`, `status`, `customerId`, `workOrderId`, `paymentStatus` (`odenmedi\|kismi\|odendi\|gecikmis`), `from`, `to`, `search`, sayfalama |
+| GET | `/invoices/:id` | |
+| POST | `/invoices` | taslak oluşturur; toplamları sunucu hesaplar |
+| PATCH | `/invoices/:id` | yalnız taslak |
+| DELETE | `/invoices/:id` | yalnız taslak, soft delete |
+| POST | `/invoices/:id/issue` | numara alır (`SERI+YIL+9 hane`), deftere yazar, cari bilgisi dondurulur |
+| POST | `/invoices/:id/cancel` | ters kayıt; bağlı tahsilat varsa reddedilir |
+
+Türler: `SATIS`, `IADE`, `TEVKIFAT`, `ISTISNA`, `OZELMATRAH`. Fatura kesmek için
+firma fatura bilgileri dolu olmalı. Teklif onaylanınca iş emrine bağlı taslak
+satış faturası otomatik oluşur/güncellenir (kesilmişse dokunulmaz).
+
+### Kasa ve banka (`/cash-accounts`)
+
+| Metot | Yol | Notlar |
+|---|---|---|
+| GET | `/cash-accounts` | `archived=true` arşivlileri de getirir; ilk çağrıda varsayılan TRY kasa açılır |
+| POST | `/cash-accounts` | `kind: kasa\|banka\|pos`, `openingBalance` |
+| PATCH | `/cash-accounts/:id` | `name`, `iban` |
+| POST | `/cash-accounts/:id/archive` | yalnız bakiye 0 iken |
+| GET | `/cash-accounts/:id/movements` | `from`, `to`, sayfalama |
+| POST | `/cash-accounts/transfers` | virman; aynı para birimi |
+
+### Tahsilat ve ödeme (`/payments`)
+
+| Metot | Yol | Notlar |
+|---|---|---|
+| GET | `/payments` | `customerId`, `accountId`, `direction`, `from`, `to`, sayfalama |
+| GET | `/payments/open-invoices` | `customerId`, `direction` |
+| POST | `/payments` | `allocations` yoksa en eski vadeden otomatik dağıtılır; `[]` avans |
+| POST | `/payments/:id/allocate` | avansı faturaya bağlar |
+| POST | `/payments/:id/cancel` | defter, kasa ve fatura bağlantıları geri alınır |
 
 ## İş emirleri (`/work-orders`)
 
@@ -302,6 +353,7 @@ Stok ve cari bakiye **anlık** durumdur; tarih aralığı bunlara uygulanmaz.
 |---|---|---|
 | GET | `/organizations/me` | herkes |
 | PATCH | `/organizations/me/process-steps` | `owner` |
+| PATCH | `/organizations/me/billing` | `owner` — fatura satıcı bilgileri ve seri (3 büyük harf) |
 | GET/POST | `/users` | `owner` |
 | PATCH | `/users/:id` | `owner` |
 
@@ -318,6 +370,11 @@ Stok ve cari bakiye **anlık** durumdur; tarih aralığı bunlara uygulanmaz.
 | `shipments` | `{organizationId, createdAt}`, `{organizationId, code}` (unique), `{organizationId, customerId}`, `{organizationId, workOrderId}` |
 | `audit_logs` | `{organizationId, at}`, `{organizationId, entity, entityId, at}` |
 | `files` | `{organizationId, ownerEntity, ownerId, createdAt}`, `{organizationId, key}` (unique) |
+| `invoices` | `{organizationId, issueDate}`, `{organizationId, customerId, status}`, `{organizationId, workOrderId}`, `{organizationId, number}` (unique, kısmi) |
+| `counters` | `{organizationId, key}` (unique) |
+| `cash_accounts` | `{organizationId, archivedAt}`, `{organizationId, isDefault}` (unique, kısmi) |
+| `cash_movements` | `{organizationId, accountId, at}` |
+| `payments` | `{organizationId, date}`, `{organizationId, customerId, date}` |
 
 Index'ler `src/database/database.service.ts` içindeki `ensureIndexes()` ile açılışta kurulur.
 
