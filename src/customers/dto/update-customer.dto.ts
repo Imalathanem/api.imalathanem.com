@@ -1,10 +1,16 @@
+import { Type } from 'class-transformer';
 import {
+  IsEmail,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
+  Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 import { Trim } from '../../common/transform/trim';
 import {
@@ -63,4 +69,26 @@ export class UpdateCustomerDto {
   @IsString()
   @MaxLength(2000)
   note?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  taxOffice?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  district?: string;
+
+  @IsOptional()
+  @ValidateIf((dto: { email?: string }) => Boolean(dto.email))
+  @IsEmail({}, { message: 'Geçerli bir e-posta girin' })
+  email?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: 'Vade gün sayısı tam sayı olmalı' })
+  @Min(0)
+  @Max(365)
+  paymentTermDays?: number | null;
 }

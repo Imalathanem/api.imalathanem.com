@@ -152,6 +152,10 @@ export class CustomersService {
         phone: input.phone,
         city: input.city,
         address: input.address,
+        taxOffice: input.taxOffice,
+        district: input.district,
+        email: input.email,
+        paymentTermDays: input.paymentTermDays,
         taxNumber: input.taxNumber,
         balance: 0,
         note: input.note?.trim() || null,
@@ -219,6 +223,18 @@ export class CustomersService {
     }
     if (input.taxNumber !== undefined) {
       changes.taxNumber = input.taxNumber;
+    }
+    if (input.taxOffice !== undefined) {
+      changes.taxOffice = input.taxOffice;
+    }
+    if (input.district !== undefined) {
+      changes.district = input.district;
+    }
+    if (input.email !== undefined) {
+      changes.email = input.email;
+    }
+    if (input.paymentTermDays !== undefined) {
+      changes.paymentTermDays = input.paymentTermDays;
     }
     if (input.note !== undefined) {
       changes.note = input.note?.trim() || null;
@@ -292,6 +308,10 @@ export class CustomersService {
       city: doc.city ?? '',
       // Alanlar sonradan eklendi: eski kayitlarda yok, migration yerine varsayilan.
       address: doc.address ?? '',
+      taxOffice: doc.taxOffice ?? '',
+      district: doc.district ?? '',
+      email: doc.email ?? '',
+      paymentTermDays: doc.paymentTermDays ?? null,
       taxNumber: doc.taxNumber ?? '',
       currency: resolveCurrency(doc.currency),
       balance: doc.balance,

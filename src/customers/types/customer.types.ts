@@ -28,6 +28,12 @@ export interface CustomerDocument {
   city: string;
   /** Acik adres. Eski kayitlarda alan hic yazilmamis olabilir. */
   address: string;
+  /** Fatura alanlari; eski kayitlarda yok. */
+  taxOffice?: string;
+  district?: string;
+  email?: string;
+  /** Varsayilan vade (gun). Fatura formunda vade tarihini doldurur. */
+  paymentTermDays?: number | null;
   /** VKN (10 hane) veya TC kimlik (11 hane). Bos birakilabilir. */
   taxNumber: string;
   /** Cari hesabın para birimi. Eski kayıtlarda yok — okurken TRY varsayılır. */
@@ -57,6 +63,10 @@ export interface CustomerResponse {
   phone: string;
   city: string;
   address: string;
+  taxOffice: string;
+  district: string;
+  email: string;
+  paymentTermDays: number | null;
   taxNumber: string;
   currency: Currency;
   balance: number;
@@ -90,6 +100,10 @@ export interface CreateCustomerInput {
   phone: string;
   city: string;
   address: string;
+  taxOffice: string;
+  district: string;
+  email: string;
+  paymentTermDays: number | null;
   taxNumber: string;
   note: string | null;
 }
@@ -101,6 +115,10 @@ export interface UpdateCustomerInput {
   phone?: string;
   city?: string;
   address?: string;
+  taxOffice?: string;
+  district?: string;
+  email?: string;
+  paymentTermDays?: number | null;
   taxNumber?: string;
   note?: string | null;
 }
