@@ -143,7 +143,8 @@ export function quoteToInvoiceLines(
       ...common,
       productId: line.productId ?? null,
       description: line.productName,
-      quantity: olcuLineMeasure(line),
+      // m2 = en x boy: float gurultusu temizlenir, mm hassasiyeti (6 hane) korunur.
+      quantity: Math.round(olcuLineMeasure(line) * 1e6) / 1e6,
       unit: STOCK_TO_INVOICE_UNIT[line.unit] ?? 'C62',
       unitPrice: toKurus(line.unitPrice ?? 0),
     })),

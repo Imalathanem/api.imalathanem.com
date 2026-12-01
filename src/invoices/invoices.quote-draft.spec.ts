@@ -145,13 +145,34 @@ describe('InvoicesService teklif taslagi', () => {
       'MTK',
       'C62',
     ]);
-    expect(draft.lines[0].quantity).toBeCloseTo(1.8);
+    expect(draft.lines[0].quantity).toBe(1.8);
     expect(draft.discountTotal).toBe(72000 + 48000);
     expect(draft.totals.taxBase).toBe(700000);
     // KDV fatura satirinda yuvarlanir (GIB); teklif toplamda yuvarlar.
     // Fark en fazla satir basina 1 kurus.
     expect(Math.abs(draft.totals.vat - 70000)).toBeLessThanOrEqual(2);
     expect(Math.abs(draft.totals.payable - 770000)).toBeLessThanOrEqual(2);
+  });
+
+  it('ondalikli m2 miktari kayipsiz ve DTO sinirinda', async () => {
+    const line = normalizeOlcuLine({
+      productName: 'Mermer eşik',
+      unit: 'metrekare',
+      width: 0.65,
+      length: 2.35,
+      unitPrice: 1000,
+    });
+    await sync({
+      approvedQuote: quote({
+        lines: [line],
+        subtotal: line.lineTotal,
+        vatRate: 20,
+        amount: line.lineTotal * 1.2,
+      }),
+    });
+    const [draft] = await drafts();
+    expect(draft.lines[0].quantity).toBe(1.5275);
+    expect(draft.totals.taxBase).toBe(Math.round(line.lineTotal * 100));
   });
 
   it('teklif degisince ayni taslagi gunceller', async () => {

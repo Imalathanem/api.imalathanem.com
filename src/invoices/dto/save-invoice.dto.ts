@@ -38,7 +38,7 @@ export class InvoiceLineDto {
   description!: string;
 
   @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 3 }, { message: 'Miktar en fazla 3 ondalık' })
+  @IsNumber({ maxDecimalPlaces: 6 }, { message: 'Miktar en fazla 6 ondalık' })
   @Min(0.001, { message: 'Miktar 0’dan büyük olmalı' })
   quantity!: number;
 
