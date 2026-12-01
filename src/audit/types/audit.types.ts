@@ -24,6 +24,9 @@ export const AUDIT_ENTITIES = [
   'user',
   'organization',
   'file',
+  'invoice',
+  'payment',
+  'cash_account',
 ] as const;
 
 export type AuditEntity = (typeof AUDIT_ENTITIES)[number];

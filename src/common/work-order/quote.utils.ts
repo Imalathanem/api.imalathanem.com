@@ -67,7 +67,8 @@ export function resolveDiscountAmount(
 /** KDV, iskonto dusuldukten sonraki tutar uzerinden hesaplanir. */
 export function computeQuoteTotals(input: QuoteTotalsInput): QuoteTotals {
   const subtotal = roundMoney(input.subtotal);
-  const hasValue = input.discountValue !== null && input.discountValue !== undefined;
+  const hasValue =
+    input.discountValue !== null && input.discountValue !== undefined;
   const discount = hasValue
     ? resolveDiscountAmount(subtotal, input.discountType, input.discountValue)
     : roundMoney(input.discount);

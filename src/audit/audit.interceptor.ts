@@ -25,6 +25,9 @@ const CONTROLLER_ENTITY: Record<string, AuditEntity> = {
   UsersController: 'user',
   OrganizationsController: 'organization',
   FilesController: 'file',
+  InvoicesController: 'invoice',
+  PaymentsController: 'payment',
+  CashAccountsController: 'cash_account',
 };
 
 const ENTITY_LABELS: Record<AuditEntity, string> = {
@@ -36,6 +39,9 @@ const ENTITY_LABELS: Record<AuditEntity, string> = {
   user: 'Ekip üyesi',
   organization: 'Organizasyon',
   file: 'Dosya',
+  invoice: 'Fatura',
+  payment: 'Tahsilat/ödeme',
+  cash_account: 'Kasa/banka hesabı',
 };
 
 const ACTION_LABELS: Record<AuditAction, string> = {
@@ -102,6 +108,10 @@ export class AuditInterceptor implements NestInterceptor {
       if (path.endsWith('/notes')) return 'note';
       if (path.endsWith('/quotes')) return 'quote';
       if (path.endsWith('/files')) return 'upload';
+      if (path.endsWith('/issue') || path.endsWith('/cancel')) return 'status';
+      if (path.endsWith('/allocate') || path.endsWith('/archive'))
+        return 'update';
+      if (path.endsWith('/transfers')) return 'movement';
       return 'create';
     }
 
@@ -125,7 +135,12 @@ export class AuditInterceptor implements NestInterceptor {
     const body = response as Record<string, unknown> | undefined;
     const responseId = typeof body?.id === 'string' ? body.id : undefined;
     const rawId = responseId ?? request.params?.id;
-    const code = typeof body?.code === 'string' ? body.code : null;
+    const code =
+      typeof body?.code === 'string'
+        ? body.code
+        : typeof body?.number === 'string'
+          ? body.number
+          : null;
 
     const input: RecordAuditInput = {
       organizationId: new ObjectId(authUser.organizationId),
