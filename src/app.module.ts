@@ -6,6 +6,7 @@ import { AuditInterceptor } from './audit/audit.interceptor';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { CashAccountsModule } from './cash-accounts/cash-accounts.module';
+import { PaymentsModule } from './payments/payments.module';
 import { InvoicesModule } from './invoices/invoices.module';
 import { CustomersModule } from './customers/customers.module';
 import { validateEnv } from './config/env.validation';
@@ -46,6 +47,7 @@ import { WorkOrdersModule } from './work-orders/work-orders.module';
     LedgerModule,
     CustomersModule,
     InvoicesModule,
+    PaymentsModule,
     CashAccountsModule,
     StockModule,
     WorkOrdersModule,
