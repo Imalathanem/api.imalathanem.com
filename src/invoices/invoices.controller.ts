@@ -116,6 +116,32 @@ export class InvoicesController {
     );
   }
 
+  @Post(':id/issue')
+  async issue(
+    @CurrentUser() authUser: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    const doc = await this.invoicesService.issue(
+      new ObjectId(authUser.organizationId),
+      this.toObjectId(id),
+      await this.actorName(authUser),
+    );
+    return this.invoicesService.toResponse(doc);
+  }
+
+  @Post(':id/cancel')
+  async cancel(
+    @CurrentUser() authUser: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    const doc = await this.invoicesService.cancel(
+      new ObjectId(authUser.organizationId),
+      this.toObjectId(id),
+      await this.actorName(authUser),
+    );
+    return this.invoicesService.toResponse(doc);
+  }
+
   private async actorName(authUser: AuthenticatedUser): Promise<string> {
     const actor = await this.usersService.findById(
       new ObjectId(authUser.userId),

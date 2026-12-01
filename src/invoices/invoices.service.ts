@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -7,7 +8,9 @@ import { randomBytes } from 'crypto';
 import { ClientSession, Filter, ObjectId } from 'mongodb';
 import {
   Currency,
+  formatMoney,
   resolveCurrency,
+  TRANSACTION_TYPE_LABELS,
 } from '../common/customer/customer.constants';
 import {
   EXEMPTION_CODES,
@@ -16,6 +19,8 @@ import {
   WITHHOLDING_CODES,
 } from '../common/invoice/gib-codes';
 import {
+  InvoiceDirection,
+  InvoiceType,
   ISSUED_STATUSES,
   PaymentStatus,
 } from '../common/invoice/invoice.constants';
@@ -28,7 +33,15 @@ import { CUSTOMERS_COLLECTION } from '../customers/documents/customer.document';
 import { CustomerDocument } from '../customers/types/customer.types';
 import { DatabaseService } from '../database/database.service';
 import { LedgerService } from '../ledger/ledger.service';
-import { INVOICES_COLLECTION } from './documents/invoice.document';
+import { ORGANIZATIONS_COLLECTION } from '../organizations/documents/organization.document';
+import {
+  isBillingComplete,
+  OrganizationDocument,
+} from '../organizations/types/organization.types';
+import {
+  COUNTERS_COLLECTION,
+  INVOICES_COLLECTION,
+} from './documents/invoice.document';
 import {
   InvoiceDocument,
   InvoiceListFilters,
@@ -45,6 +58,21 @@ export function paymentStatusOf(
   if (doc.paidAmount <= 0) return 'odenmedi';
   if (doc.paidAmount >= doc.totals.payable) return 'odendi';
   return 'kismi';
+}
+
+/**
+ * Faturanin defterdeki karsiligi. direction belgenin yonudur:
+ * giden (satis) IADE = tedarikciye iade -> borcumuz azalir (+, iade_alis);
+ * gelen (alis) IADE = musteri iadesi -> alacagimiz azalir (−, iade_satis).
+ */
+export function ledgerTypeFor(
+  direction: InvoiceDirection,
+  type: InvoiceType,
+): 'fatura' | 'alis_faturasi' | 'iade_satis' | 'iade_alis' {
+  if (type === 'IADE') {
+    return direction === 'satis' ? 'iade_alis' : 'iade_satis';
+  }
+  return direction === 'satis' ? 'fatura' : 'alis_faturasi';
 }
 
 export function partyFrom(customer: CustomerDocument): InvoiceParty {
@@ -76,6 +104,176 @@ export class InvoicesService {
     return this.databaseService
       .getCatalogDb()
       .collection<CustomerDocument>(CUSTOMERS_COLLECTION);
+  }
+
+  private organizations() {
+    return this.databaseService
+      .getCatalogDb()
+      .collection<OrganizationDocument>(ORGANIZATIONS_COLLECTION);
+  }
+
+  async issue(
+    organizationId: ObjectId,
+    id: ObjectId,
+    actorName: string,
+  ): Promise<InvoiceDocument> {
+    const draft = await this.findById(organizationId, id);
+    if (draft.status !== 'taslak') {
+      throw new BadRequestException('Yalnızca taslak fatura kesilebilir');
+    }
+
+    const organization = await this.organizations().findOne({
+      _id: organizationId,
+    });
+    if (!isBillingComplete(organization?.billing)) {
+      throw new BadRequestException(
+        'Fatura kesmek için önce Ayarlar > Fatura bilgileri bölümünü doldurun',
+      );
+    }
+    const series = organization.billing.invoiceSeries;
+
+    const customer = await this.findCustomer(organizationId, draft.customerId);
+    if (resolveCurrency(customer.currency) !== draft.currency) {
+      throw new BadRequestException(
+        `Bu cari ${resolveCurrency(customer.currency)} ile çalışıyor`,
+      );
+    }
+    if (draft.type === 'IADE') {
+      await this.assertRefInvoice(draft);
+    }
+
+    return this.databaseService.withTransaction(async (session) => {
+      const now = new Date();
+      const number = await this.nextNumber(
+        organizationId,
+        series,
+        draft.issueDate.getFullYear(),
+        session,
+      );
+      const ledgerType = ledgerTypeFor(draft.direction, draft.type);
+      const amount = draft.totals.payable / 100;
+
+      const entry = await this.ledgerService.post({
+        organizationId,
+        customerId: draft.customerId,
+        type: ledgerType,
+        amount,
+        currency: draft.currency,
+        actorName,
+        source: 'invoice',
+        invoiceId: draft._id,
+        workOrderId: draft.workOrderId,
+        message: `${TRANSACTION_TYPE_LABELS[ledgerType]}: ${formatMoney(amount, draft.currency)} — ${number}`,
+        session,
+      });
+
+      const updated = await this.collection().findOneAndUpdate(
+        { _id: id, organizationId, status: 'taslak', deletedAt: null },
+        {
+          $set: {
+            status: 'kesildi',
+            number,
+            party: partyFrom(customer),
+            ledgerEntryId: entry.id,
+            issuedAt: now,
+            updatedAt: now,
+          },
+        },
+        { returnDocument: 'after', session },
+      );
+      if (!updated) {
+        throw new ConflictException(
+          'Fatura bu sırada değişti, sayfayı yenileyin',
+        );
+      }
+      return updated;
+    });
+  }
+
+  async cancel(
+    organizationId: ObjectId,
+    id: ObjectId,
+    actorName: string,
+  ): Promise<InvoiceDocument> {
+    const invoice = await this.findById(organizationId, id);
+    if (invoice.status !== 'kesildi') {
+      throw new BadRequestException(
+        'Yalnızca kesilmiş fatura iptal edilebilir',
+      );
+    }
+    if (invoice.paidAmount > 0) {
+      throw new BadRequestException(
+        'Bu faturaya bağlı tahsilat/ödeme var. Önce onları iptal edin.',
+      );
+    }
+
+    return this.databaseService.withTransaction(async (session) => {
+      const now = new Date();
+      if (invoice.ledgerEntryId) {
+        await this.ledgerService.reverse({
+          organizationId,
+          entryId: invoice.ledgerEntryId,
+          actorName,
+          source: 'invoice_reversal',
+          message: `İptal: ${invoice.number} faturası`,
+          session,
+        });
+      }
+
+      const updated = await this.collection().findOneAndUpdate(
+        { _id: id, organizationId, status: 'kesildi', paidAmount: 0 },
+        { $set: { status: 'iptal', cancelledAt: now, updatedAt: now } },
+        { returnDocument: 'after', session },
+      );
+      if (!updated) {
+        throw new ConflictException(
+          'Fatura bu sırada değişti, sayfayı yenileyin',
+        );
+      }
+      return updated;
+    });
+  }
+
+  /** SERI + YIL + 9 hane; GIB 16 karakter bicimi. Transaction icinde atomik. */
+  private async nextNumber(
+    organizationId: ObjectId,
+    series: string,
+    year: number,
+    session: ClientSession,
+  ): Promise<string> {
+    const counter = await this.databaseService
+      .getCatalogDb()
+      .collection<{ organizationId: ObjectId; key: string; seq: number }>(
+        COUNTERS_COLLECTION,
+      )
+      .findOneAndUpdate(
+        { organizationId, key: `${series}-${year}` },
+        { $inc: { seq: 1 } },
+        { upsert: true, returnDocument: 'after', session },
+      );
+    const seq = counter?.seq ?? 1;
+    return `${series}${year}${String(seq).padStart(9, '0')}`;
+  }
+
+  private async assertRefInvoice(draft: InvoiceDocument): Promise<void> {
+    const ref = draft.refInvoiceId
+      ? await this.collection().findOne({
+          _id: draft.refInvoiceId,
+          organizationId: draft.organizationId,
+          deletedAt: null,
+        })
+      : null;
+    const valid =
+      ref !== null &&
+      ref.customerId.equals(draft.customerId) &&
+      ref.direction !== draft.direction &&
+      ref.type !== 'IADE' &&
+      ISSUED_STATUSES.includes(ref.status);
+    if (!valid) {
+      throw new BadRequestException(
+        'İade faturası, aynı carinin kesilmiş karşı yön faturasına bağlanmalı',
+      );
+    }
   }
 
   async findById(
