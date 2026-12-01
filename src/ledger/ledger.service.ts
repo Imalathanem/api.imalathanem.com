@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -10,6 +11,7 @@ import {
   applyTransactionDelta,
   formatMoney,
   resolveCurrency,
+  reverseTypeFor,
   TRANSACTION_TYPE_LABELS,
 } from '../common/customer/customer.constants';
 import { DatabaseService } from '../database/database.service';
@@ -20,6 +22,7 @@ import {
   LedgerEntryDocument,
   LedgerEntryResponse,
   PostLedgerEntryInput,
+  ReverseLedgerEntryInput,
   SyncQuoteFaturaInput,
   SyncQuoteFaturaResult,
 } from './types/ledger.types';
@@ -59,11 +62,15 @@ export class LedgerService implements OnModuleInit {
   }
 
   async post(input: PostLedgerEntryInput): Promise<LedgerEntryDocument> {
-    const customer = await this.customers().findOne({
-      _id: input.customerId,
-      organizationId: input.organizationId,
-      deletedAt: null,
-    });
+    const session = input.session;
+    const customer = await this.customers().findOne(
+      {
+        _id: input.customerId,
+        organizationId: input.organizationId,
+        deletedAt: null,
+      },
+      { session },
+    );
 
     if (!customer) {
       throw new NotFoundException('Cari hesap bulunamadı');
@@ -96,19 +103,21 @@ export class LedgerService implements OnModuleInit {
       workOrderId: input.workOrderId ?? null,
       quoteId: input.quoteId ?? null,
       reversesEntryId: input.reversesEntryId ?? null,
+      invoiceId: input.invoiceId ?? null,
+      paymentId: input.paymentId ?? null,
       createdAt: now,
     };
 
     try {
-      await this.collection().insertOne(entry);
+      await this.collection().insertOne(entry, { session });
     } catch (error) {
       const isDuplicate =
         error instanceof MongoServerError && error.code === DUPLICATE_KEY_ERROR;
       if (isDuplicate && input.id) {
-        const existing = await this.collection().findOne({
-          organizationId: input.organizationId,
-          id: input.id,
-        });
+        const existing = await this.collection().findOne(
+          { organizationId: input.organizationId, id: input.id },
+          { session },
+        );
         if (existing) {
           return existing;
         }
@@ -125,11 +134,14 @@ export class LedgerService implements OnModuleInit {
           deletedAt: null,
         },
         { $inc: { balance: delta }, $set: { updatedAt: now } },
-        { returnDocument: 'after' },
+        { returnDocument: 'after', session },
       );
 
       if (!updated) {
-        await this.collection().deleteOne({ _id: entry._id });
+        // Transaction icindeyse geri alma transaction'in isi.
+        if (!session) {
+          await this.collection().deleteOne({ _id: entry._id });
+        }
         throw new NotFoundException('Cari hesap bulunamadı');
       }
     }
@@ -138,6 +150,50 @@ export class LedgerService implements OnModuleInit {
   }
 
   /**
+   * Bir hareketi ters kayitla geri alir. Ters kayit ayni tutarda, ters
+   * yonde yeni bir harekettir; orijinal silinmez, 'reversed' isaretlenir.
+   */
+  async reverse(input: ReverseLedgerEntryInput): Promise<LedgerEntryDocument> {
+    const original = await this.collection().findOne(
+      { organizationId: input.organizationId, id: input.entryId },
+      { session: input.session },
+    );
+
+    if (!original) {
+      throw new NotFoundException('Cari hareketi bulunamadı');
+    }
+    if (original.status !== 'posted') {
+      throw new ConflictException('Hareket zaten iptal edilmiş');
+    }
+
+    const marked = await this.collection().updateOne(
+      { _id: original._id, status: 'posted' },
+      { $set: { status: 'reversed' } },
+      { session: input.session },
+    );
+    if (marked.modifiedCount === 0) {
+      throw new ConflictException('Hareket zaten iptal edilmiş');
+    }
+
+    return this.post({
+      organizationId: original.organizationId,
+      customerId: original.customerId,
+      type: reverseTypeFor(original.type),
+      amount: original.amount,
+      currency: resolveCurrency(original.currency),
+      actorName: input.actorName,
+      source: input.source,
+      message: input.message,
+      invoiceId: original.invoiceId ?? null,
+      paymentId: original.paymentId ?? null,
+      workOrderId: original.workOrderId,
+      reversesEntryId: original.id,
+      session: input.session,
+    });
+  }
+
+  /**
+   * @deprecated Teklif onayi artik InvoicesService.syncQuoteDraft ile taslak fatura uretir.
    * Onayli teklif ile carideki otomatik faturayi senkron tutar.
    * Acik quote_approval varsa ve hedef farkliysa iptal eder; hedef varsa yeni fatura acar.
    */
@@ -214,6 +270,8 @@ export class LedgerService implements OnModuleInit {
       workOrderId: doc.workOrderId?.toHexString() ?? null,
       quoteId: doc.quoteId,
       reversesEntryId: doc.reversesEntryId,
+      invoiceId: doc.invoiceId?.toHexString() ?? null,
+      paymentId: doc.paymentId?.toHexString() ?? null,
     };
   }
 

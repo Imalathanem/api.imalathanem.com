@@ -1,4 +1,4 @@
-import { ObjectId } from 'mongodb';
+import { ClientSession, ObjectId } from 'mongodb';
 import {
   Currency,
   TransactionType,
@@ -26,6 +26,9 @@ export interface LedgerEntryDocument {
   workOrderId: ObjectId | null;
   quoteId: string | null;
   reversesEntryId: string | null;
+  /** Eski kayitlarda yok. */
+  invoiceId?: ObjectId | null;
+  paymentId?: ObjectId | null;
   createdAt: Date;
 }
 
@@ -42,6 +45,8 @@ export interface LedgerEntryResponse {
   workOrderId: string | null;
   quoteId: string | null;
   reversesEntryId: string | null;
+  invoiceId: string | null;
+  paymentId: string | null;
 }
 
 export interface PostLedgerEntryInput {
@@ -62,6 +67,10 @@ export interface PostLedgerEntryInput {
   at?: Date;
   /** Migrate: bakiye zaten yansimis; $inc yapma. */
   skipBalance?: boolean;
+  invoiceId?: ObjectId | null;
+  paymentId?: ObjectId | null;
+  /** Verilirse yazmalar bu transaction icinde yapilir. */
+  session?: ClientSession;
 }
 
 export interface SyncQuoteFaturaInput {
@@ -85,4 +94,13 @@ export type SyncQuoteFaturaReason =
 export interface SyncQuoteFaturaResult {
   ok: boolean;
   reason: SyncQuoteFaturaReason;
+}
+
+export interface ReverseLedgerEntryInput {
+  organizationId: ObjectId;
+  entryId: string;
+  actorName: string;
+  source: LedgerSource;
+  message: string;
+  session?: ClientSession;
 }

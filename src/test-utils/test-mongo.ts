@@ -1,4 +1,4 @@
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import { MongoMemoryReplSet } from 'mongodb-memory-server';
 
 export interface TestMongo {
   getUri(): string;
@@ -18,7 +18,7 @@ export async function startTestMongo(): Promise<TestMongo> {
     return { getUri: () => shared, stop: async () => undefined };
   }
 
-  return MongoMemoryServer.create();
+  return MongoMemoryReplSet.create({ replSet: { count: 1 } });
 }
 
 /** Paralel test dosyalari birbirinin verisine dokunmasin. */

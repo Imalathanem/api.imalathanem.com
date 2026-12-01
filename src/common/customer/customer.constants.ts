@@ -39,6 +39,10 @@ export type ManualTransactionType = (typeof MANUAL_TRANSACTION_TYPES)[number];
 export const TRANSACTION_TYPES = [
   ...MANUAL_TRANSACTION_TYPES,
   'iptal',
+  'alis_faturasi',
+  'iade_satis',
+  'iade_alis',
+  'ters_kayit',
 ] as const;
 
 export type TransactionType = (typeof TRANSACTION_TYPES)[number];
@@ -64,18 +68,32 @@ export const TRANSACTION_TYPE_LABELS: Record<TransactionType, string> = {
   odeme: 'Ödeme',
   fatura: 'Fatura',
   iptal: 'İptal',
+  alis_faturasi: 'Alış faturası',
+  iade_satis: 'Satış iadesi',
+  iade_alis: 'Alış iadesi',
+  ters_kayit: 'İptal',
 };
 
-/** Pozitif bakiye = alacak. fatura/odeme +, tahsilat/iptal −. */
+/** Bakiyeyi azaltan (−) tipler. Pozitif bakiye = alacak. */
+const DECREASING_TYPES: readonly TransactionType[] = [
+  'tahsilat',
+  'iptal',
+  'alis_faturasi',
+  'iade_satis',
+];
+
+/** Pozitif bakiye = alacak. fatura/odeme/iade_alis/ters_kayit +, digerleri −. */
 export function applyTransactionDelta(
   balance: number,
   type: TransactionType,
   amount: number,
 ): number {
-  if (type === 'tahsilat' || type === 'iptal') {
-    return balance - amount;
-  }
-  return balance + amount;
+  return DECREASING_TYPES.includes(type) ? balance - amount : balance + amount;
+}
+
+/** Bir hareketi geri alan tip: + hareketi iptal (−), − hareketi ters_kayit (+). */
+export function reverseTypeFor(type: TransactionType): 'iptal' | 'ters_kayit' {
+  return DECREASING_TYPES.includes(type) ? 'ters_kayit' : 'iptal';
 }
 
 /** Bakiye işaretine göre ton. Saklanmaz, her zaman türetilir. */

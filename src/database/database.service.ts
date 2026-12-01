@@ -1,6 +1,6 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Db, MongoClient } from 'mongodb';
+import { ClientSession, Db, MongoClient } from 'mongodb';
 
 @Injectable()
 export class DatabaseService implements OnModuleInit, OnModuleDestroy {
@@ -18,6 +18,26 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
   getCatalogDb(): Db {
     return this.catalogDb;
+  }
+
+  /**
+   * Birden cok koleksiyona yazan muhasebe islemleri icin. Hata firlarsa
+   * transaction geri alinir; withTransaction gecici hatalarda yeniden dener,
+   * bu yuzden fn yan etkisiz (yalniz DB yazan) olmali.
+   */
+  async withTransaction<T>(
+    fn: (session: ClientSession) => Promise<T>,
+  ): Promise<T> {
+    const session = this.client.startSession();
+    try {
+      let result!: T;
+      await session.withTransaction(async () => {
+        result = await fn(session);
+      });
+      return result;
+    } finally {
+      await session.endSession();
+    }
   }
 
   async onModuleInit(): Promise<void> {
