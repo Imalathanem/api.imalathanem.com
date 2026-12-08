@@ -5,6 +5,11 @@
   "author": "",
   "private": true,
   "license": "UNLICENSED",
+  "allowScripts": {
+    "@nestjs/core": false,
+    "argon2@0.45.1": true,
+    "mongodb-memory-server@11.2.0": true
+  },
   "scripts": {
     "build": "nest build",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
