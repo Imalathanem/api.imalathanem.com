@@ -23,6 +23,7 @@ describe('Auth oturum akisi (HTTP)', () => {
   let mongo: TestMongo;
   let app: INestApplication;
   let counter = 0;
+  const opsKey = 'ab'.repeat(32);
 
   beforeAll(async () => {
     mongo = await startTestMongo();
@@ -38,6 +39,7 @@ describe('Auth oturum akisi (HTTP)', () => {
               MONGODB_URI: mongo.getUri(),
               MONGODB_CATALOG_DB: uniqueDbName(),
               JWT_ACCESS_SECRET: 'test-access-secret',
+              OPS_ACCESS_KEY: opsKey,
               NODE_ENV: 'test',
             }),
           ],
@@ -86,6 +88,63 @@ describe('Auth oturum akisi (HTTP)', () => {
   };
 
   const cookiePair = (cookie: string) => cookie.split(';')[0];
+
+  it('operasyon erişimini firma oturumlarından ayırır ve askıya almayı açık oturuma uygular', async () => {
+    const registration = await register();
+    const { organization, accessToken } = registration.body;
+    const path = `/ops/organizations/${organization.id}/status`;
+    const memberToken = `Bearer ${accessToken}`;
+    const operatorToken = `Bearer ${opsKey}`;
+
+    await request(server()).get('/ops/organizations').expect(401);
+    await request(server())
+      .get('/ops/organizations')
+      .set('Authorization', memberToken)
+      .expect(401);
+    await request(server())
+      .patch(path)
+      .set('Authorization', memberToken)
+      .send({ status: 'disabled' })
+      .expect(401);
+    await request(server())
+      .get('/auth/me')
+      .set('Authorization', operatorToken)
+      .expect(401);
+
+    const list = await request(server())
+      .get('/ops/organizations')
+      .query({ search: organization.name })
+      .set('Authorization', operatorToken)
+      .expect(200);
+    expect(list.body.items).toEqual([
+      expect.objectContaining({ id: organization.id, status: 'active' }),
+    ]);
+    expect(list.body.items[0]).not.toHaveProperty('billing');
+
+    await request(server())
+      .patch(path)
+      .set('Authorization', operatorToken)
+      .send({ status: 'deleted' })
+      .expect(400);
+    await request(server())
+      .patch(path)
+      .set('Authorization', operatorToken)
+      .send({ status: 'disabled' })
+      .expect(200);
+    await request(server())
+      .get('/auth/me')
+      .set('Authorization', memberToken)
+      .expect(401);
+    await request(server())
+      .patch(path)
+      .set('Authorization', operatorToken)
+      .send({ status: 'active' })
+      .expect(200);
+    await request(server())
+      .get('/auth/me')
+      .set('Authorization', memberToken)
+      .expect(200);
+  });
 
   it('tarayicida refresh token govdede degil httpOnly cerezde', async () => {
     const response = await register();

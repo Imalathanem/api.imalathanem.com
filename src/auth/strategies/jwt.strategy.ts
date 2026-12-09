@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ObjectId } from 'mongodb';
+import { OrganizationsService } from '../../organizations/organizations.service';
 import { SessionsService } from '../../sessions/sessions.service';
 import { UsersService } from '../../users/users.service';
 import { AccessTokenPayload, AuthenticatedUser } from '../types/auth.types';
@@ -13,6 +14,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     configService: ConfigService,
     private readonly usersService: UsersService,
     private readonly sessionsService: SessionsService,
+    private readonly organizationsService: OrganizationsService,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -44,6 +46,13 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
     if (user.status === 'disabled') {
       throw new UnauthorizedException('Kullanıcı hesabı devre dışı');
+    }
+
+    const organization = await this.organizationsService.findById(
+      user.organizationId,
+    );
+    if (organization.status === 'disabled') {
+      throw new UnauthorizedException('Firma hesabı devre dışı');
     }
 
     const access =

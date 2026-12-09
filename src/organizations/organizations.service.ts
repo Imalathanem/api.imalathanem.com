@@ -1,6 +1,7 @@
 import {
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { ObjectId } from 'mongodb';
@@ -16,10 +17,13 @@ import {
   OrganizationDocument,
   OrganizationResponse,
   OrganizationBilling,
+  OrganizationStatus,
 } from './types/organization.types';
 
 @Injectable()
 export class OrganizationsService {
+  private readonly logger = new Logger(OrganizationsService.name);
+
   constructor(private readonly databaseService: DatabaseService) {}
 
   async create(name: string): Promise<OrganizationDocument> {
@@ -56,6 +60,79 @@ export class OrganizationsService {
     }
 
     return this.withProcessDefaults(organization);
+  }
+
+  async listForOps(search: string, before?: string) {
+    const pageSize = 25;
+    const pattern = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const rows = await this.databaseService
+      .getCatalogDb()
+      .collection<OrganizationDocument>(ORGANIZATIONS_COLLECTION)
+      .find({
+        ...(before && { _id: { $lt: new ObjectId(before) } }),
+        ...(pattern && {
+          $or: [
+            { name: { $regex: pattern, $options: 'i' } },
+            { slug: { $regex: pattern, $options: 'i' } },
+          ],
+        }),
+      })
+      .project<
+        Pick<
+          OrganizationDocument,
+          '_id' | 'name' | 'slug' | 'status' | 'createdAt'
+        >
+      >({
+        name: 1,
+        slug: 1,
+        status: 1,
+        createdAt: 1,
+      })
+      .sort({ _id: -1 })
+      .limit(pageSize + 1)
+      .toArray();
+
+    const items = rows.slice(0, pageSize);
+    return {
+      items: items.map(({ _id, name, slug, status, createdAt }) => ({
+        id: _id.toHexString(),
+        name,
+        slug,
+        status: status ?? 'active',
+        createdAt,
+      })),
+      nextCursor:
+        rows.length > pageSize ? items[pageSize - 1]._id.toHexString() : null,
+    };
+  }
+
+  async updateStatus(id: ObjectId, status: OrganizationStatus): Promise<void> {
+    const result = await this.databaseService
+      .getCatalogDb()
+      .collection<OrganizationDocument>(ORGANIZATIONS_COLLECTION)
+      .findOneAndUpdate(
+        { _id: id },
+        [
+          {
+            $set: {
+              status,
+              updatedAt: {
+                $cond: [{ $eq: ['$status', status] }, '$updatedAt', '$$NOW'],
+              },
+            },
+          },
+        ],
+        { projection: { status: 1 } },
+      );
+
+    if (!result) {
+      throw new NotFoundException('Firma bulunamadı');
+    }
+    if (result.status !== status) {
+      this.logger.log(
+        `Operasyon firma erişimini güncelledi: ${id.toHexString()} ${status}`,
+      );
+    }
   }
 
   async updateProcessSteps(
