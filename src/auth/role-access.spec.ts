@@ -1,3 +1,4 @@
+import { expandPermissions, Permission } from '../common/access/permissions';
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { CustomersController } from '../customers/customers.controller';
@@ -17,13 +18,14 @@ describe('Rol erisimi', () => {
     controller: object,
     handler: (...args: never[]) => unknown,
     role: UserRole,
+    permissions?: Permission[],
   ): ExecutionContext =>
     ({
       getHandler: () => handler,
       getClass: () => controller,
       switchToHttp: () => ({
         getRequest: () => ({
-          user: { userId: 'u', organizationId: 'o', role },
+          user: { userId: 'u', organizationId: 'o', role, permissions },
         }),
       }),
     }) as unknown as ExecutionContext;
@@ -32,9 +34,12 @@ describe('Rol erisimi', () => {
     controller: object,
     handler: (...args: never[]) => unknown,
     role: UserRole,
+    permissions?: Permission[],
   ): boolean => {
     try {
-      return guard.canActivate(contextFor(controller, handler, role));
+      return guard.canActivate(
+        contextFor(controller, handler, role, permissions),
+      );
     } catch (error) {
       if (error instanceof ForbiddenException) {
         return false;
@@ -98,5 +103,62 @@ describe('Rol erisimi', () => {
     it.each<UserRole>(['teklif', 'usta', 'sofor'])('%s uye acamaz', (role) => {
       expect(allowed(WorkOrdersController, handler, role)).toBe(false);
     });
+  });
+
+  it('checks custom read and write permissions independently', () => {
+    const read = expandPermissions(['work.read']);
+    expect(
+      allowed(
+        WorkOrdersController,
+        WorkOrdersController.prototype.list,
+        'custom',
+        read,
+      ),
+    ).toBe(true);
+    expect(
+      allowed(
+        WorkOrdersController,
+        WorkOrdersController.prototype.create,
+        'custom',
+        read,
+      ),
+    ).toBe(false);
+    expect(
+      allowed(
+        WorkOrdersController,
+        WorkOrdersController.prototype.create,
+        'custom',
+        expandPermissions(['work.write']),
+      ),
+    ).toBe(true);
+    expect(
+      allowed(
+        WorkOrdersController,
+        WorkOrdersController.prototype.createStepMember,
+        'custom',
+        expandPermissions(['work.write']),
+      ),
+    ).toBe(false);
+  });
+
+  it('requires both modules for the operations report', () => {
+    const handler = ReportsController.prototype.operations;
+    expect(allowed(ReportsController, handler, 'custom', ['work.read'])).toBe(
+      false,
+    );
+    expect(
+      allowed(ReportsController, handler, 'custom', [
+        'work.read',
+        'stock.read',
+      ]),
+    ).toBe(true);
+  });
+
+  it('requires quote visibility to save the quote step without granting quote editing', () => {
+    expect(expandPermissions(['step.teklif'])).toEqual([
+      'work.read',
+      'quote.read',
+      'step.teklif',
+    ]);
   });
 });

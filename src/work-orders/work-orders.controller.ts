@@ -1,4 +1,10 @@
 import {
+  RequirePermissions,
+  hasPermission,
+  requireCustomPermissions,
+  AccessSubject,
+} from '../common/access/permissions';
+import {
   BadRequestException,
   Body,
   Controller,
@@ -77,6 +83,7 @@ const STEP_DTOS: Record<ProcessStep, ClassConstructor<object>> = {
 
 @Controller('work-orders')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@RequirePermissions('work.read')
 export class WorkOrdersController {
   constructor(
     private readonly workOrdersService: WorkOrdersService,
@@ -106,7 +113,7 @@ export class WorkOrdersController {
     );
 
     return paginate(
-      docs.map((doc) => this.workOrdersService.toResponse(doc)),
+      docs.map((doc) => this.toResponse(doc, authUser)),
       total,
       resolvePagination(query),
     );
@@ -129,19 +136,24 @@ export class WorkOrdersController {
     @Param('key') key: string,
   ) {
     const stepKey = this.toStepKey(key);
-    this.assertStepRole(authUser.role, stepKey);
+    this.assertStepRole(authUser, stepKey);
 
     const users = await this.usersService.findByOrganization(
       new ObjectId(authUser.organizationId),
     );
-    const roles = STEP_TO_ROLES[stepKey];
-
-    return users
-      .filter(
-        (user) =>
-          user.status === 'active' &&
-          (user.role === 'owner' || roles.includes(user.role)),
-      )
+    const activeUsers = users.filter((user) => user.status === 'active');
+    const eligible = await Promise.all(
+      activeUsers.map(async (user) =>
+        hasPermission(
+          user.role === 'custom'
+            ? await this.usersService.accessSubject(user)
+            : user,
+          `step.${stepKey}`,
+        ),
+      ),
+    );
+    return activeUsers
+      .filter((_, index) => eligible[index])
       .map((user) => ({
         id: user._id.toHexString(),
         name: user.name,
@@ -161,7 +173,7 @@ export class WorkOrdersController {
     @Body() dto: CreateStepMemberDto,
   ) {
     const stepKey = this.toStepKey(key);
-    this.assertStepRole(authUser.role, stepKey);
+    this.assertStepRole(authUser, stepKey);
     const role = this.stepMemberRole(stepKey);
 
     const user = await this.usersService.createMember(
@@ -192,16 +204,19 @@ export class WorkOrdersController {
       this.toObjectId(id),
     );
 
-    return this.workOrdersService.toResponse(doc);
+    return this.toResponse(doc, authUser);
   }
 
   @Post()
+  @RequirePermissions('work.write')
   @Roles('owner', 'teklif')
   async create(
     @CurrentUser() authUser: AuthenticatedUser,
     @Body() dto: CreateWorkOrderDto,
   ) {
     const organizationId = new ObjectId(authUser.organizationId);
+    if (dto.customerId) requireCustomPermissions(authUser, 'finance.read');
+    if (dto.productId) requireCustomPermissions(authUser, 'stock.read');
     const actorName = await this.resolveActorName(authUser.userId);
     const customer = await this.resolveCustomer(organizationId, dto.customerId);
     const customerName = customer?.name ?? dto.customerName?.trim();
@@ -243,10 +258,11 @@ export class WorkOrdersController {
       actorName,
     });
 
-    return this.workOrdersService.toResponse(doc);
+    return this.toResponse(doc, authUser);
   }
 
   @Patch(':id')
+  @RequirePermissions('work.write')
   @Roles('owner', 'teklif')
   async update(
     @CurrentUser() authUser: AuthenticatedUser,
@@ -255,6 +271,8 @@ export class WorkOrdersController {
   ) {
     const organizationId = new ObjectId(authUser.organizationId);
     const workOrderId = this.toObjectId(id);
+    if (dto.customerId) requireCustomPermissions(authUser, 'finance.read');
+    if (dto.productId) requireCustomPermissions(authUser, 'stock.read');
     const customer = await this.resolveCustomer(organizationId, dto.customerId);
 
     // Birim ile urun birbirine bagli: ikisinden yalnizca biri gonderilse bile
@@ -280,11 +298,21 @@ export class WorkOrdersController {
       {
         title: dto.title,
         customerId: customer?._id,
-        customerName: customer?.name ?? dto.customerName,
+        customerName:
+          customer?.name ??
+          (authUser.role === 'custom' &&
+          current.customerId &&
+          !hasPermission(authUser, 'finance.read')
+            ? undefined
+            : dto.customerName),
         productId: dto.productId ? product?._id : undefined,
         productName: dto.productId
           ? (product?.name ?? dto.productName)
-          : dto.productName,
+          : authUser.role === 'custom' &&
+              current.productId &&
+              !hasPermission(authUser, 'stock.read')
+            ? undefined
+            : dto.productName,
         quantity: dto.quantity,
         unit: dto.unit,
         dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
@@ -293,7 +321,7 @@ export class WorkOrdersController {
       },
     );
 
-    return this.workOrdersService.toResponse(doc);
+    return this.toResponse(doc, authUser);
   }
 
   @Delete(':id')
@@ -311,6 +339,7 @@ export class WorkOrdersController {
 
   /** Not ekleme her role acik: sahadaki herkes iş emrine bilgi düşebilmeli. */
   @Post(':id/notes')
+  @RequirePermissions('work.note')
   async addNote(
     @CurrentUser() authUser: AuthenticatedUser,
     @Param('id') id: string,
@@ -325,11 +354,12 @@ export class WorkOrdersController {
       actorName,
     );
 
-    return this.workOrdersService.toResponse(doc);
+    return this.toResponse(doc, authUser);
   }
 
   /** Teklif girisi ve karari teklif rolunun isi. Okuma her role acik. */
   @Post(':id/quotes')
+  @RequirePermissions('quote.write')
   @Roles('owner', 'teklif')
   async addQuote(
     @CurrentUser() authUser: AuthenticatedUser,
@@ -344,10 +374,11 @@ export class WorkOrdersController {
       { ...this.buildQuoteInput(dto), actorName },
     );
 
-    return this.workOrdersService.toResponse(doc);
+    return this.toResponse(doc, authUser);
   }
 
   @Put(':id/quotes/:quoteId')
+  @RequirePermissions('quote.write')
   @Roles('owner', 'teklif')
   async updateQuote(
     @CurrentUser() authUser: AuthenticatedUser,
@@ -364,7 +395,7 @@ export class WorkOrdersController {
       { ...this.buildQuoteInput(dto), actorName },
     );
 
-    return this.workOrdersService.toResponse(doc);
+    return this.toResponse(doc, authUser);
   }
 
   private buildQuoteInput(dto: CreateQuoteDto) {
@@ -387,6 +418,7 @@ export class WorkOrdersController {
   }
 
   @Delete(':id/quotes/:quoteId')
+  @RequirePermissions('quote.write')
   @Roles('owner', 'teklif')
   async deleteQuote(
     @CurrentUser() authUser: AuthenticatedUser,
@@ -402,10 +434,11 @@ export class WorkOrdersController {
       actorName,
     );
 
-    return this.workOrdersService.toResponse(doc);
+    return this.toResponse(doc, authUser);
   }
 
   @Patch(':id/quotes/:quoteId')
+  @RequirePermissions('quote.write')
   @Roles('owner', 'teklif')
   async decideQuote(
     @CurrentUser() authUser: AuthenticatedUser,
@@ -423,10 +456,11 @@ export class WorkOrdersController {
       actorName,
     );
 
-    return this.workOrdersService.toResponse(doc);
+    return this.toResponse(doc, authUser);
   }
 
   @Patch(':id/status')
+  @RequirePermissions('work.advance')
   @Roles('owner', 'usta', 'sofor')
   async updateStatus(
     @CurrentUser() authUser: AuthenticatedUser,
@@ -442,7 +476,7 @@ export class WorkOrdersController {
       actorName,
     );
 
-    return this.workOrdersService.toResponse(doc);
+    return this.toResponse(doc, authUser);
   }
 
   /**
@@ -457,7 +491,7 @@ export class WorkOrdersController {
     @Body() body: Record<string, unknown>,
   ) {
     const stepKey = this.toStepKey(key);
-    this.assertStepRole(authUser.role, stepKey);
+    this.assertStepRole(authUser, stepKey);
 
     const organizationId = new ObjectId(authUser.organizationId);
     const workOrderId = this.toObjectId(id);
@@ -476,7 +510,23 @@ export class WorkOrdersController {
       },
     );
 
-    return this.workOrdersService.toResponse(doc);
+    return this.toResponse(doc, authUser);
+  }
+
+  private toResponse(
+    doc: Parameters<WorkOrdersService['toResponse']>[0],
+    user: AuthenticatedUser,
+  ) {
+    const response = this.workOrdersService.toResponse(doc);
+    if (user.role !== 'custom' || hasPermission(user, 'quote.read'))
+      return response;
+    return {
+      ...response,
+      quotes: [],
+      approvedQuoteId: null,
+      approvedAmount: null,
+      activity: response.activity.filter((item) => item.type !== 'quote'),
+    };
   }
 
   private toStepKey(key: string): ProcessStep {
@@ -487,12 +537,8 @@ export class WorkOrdersController {
     return key as ProcessStep;
   }
 
-  private assertStepRole(role: string, key: ProcessStep): void {
-    if (role === 'owner') {
-      return;
-    }
-
-    if (!STEP_TO_ROLES[key].includes(role as MemberRole)) {
+  private assertStepRole(user: AccessSubject, key: ProcessStep): void {
+    if (!hasPermission(user, `step.${key}`)) {
       throw new ForbiddenException('Bu adımı kaydetme yetkiniz yok');
     }
   }
@@ -522,8 +568,8 @@ export class WorkOrdersController {
     }
 
     const users = await this.usersService.findByOrganization(organizationId);
-    return uniqueIds.map((memberId) =>
-      this.pickStepMember(users, memberId, key),
+    return Promise.all(
+      uniqueIds.map((memberId) => this.pickStepMember(users, memberId, key)),
     );
   }
 
@@ -540,18 +586,25 @@ export class WorkOrdersController {
     return this.pickStepMember(users, memberId, key);
   }
 
-  private pickStepMember(
+  private async pickStepMember(
     users: UserDocument[],
     memberId: string,
     key: ProcessStep,
-  ): { id: string; name: string } {
+  ): Promise<{ id: string; name: string }> {
     const member = users.find((user) => user._id.toHexString() === memberId);
 
     if (!member || member.status !== 'active') {
       throw new BadRequestException('Seçilen kişi ekipte bulunamadı');
     }
 
-    if (member.role !== 'owner' && !STEP_TO_ROLES[key].includes(member.role)) {
+    if (
+      !hasPermission(
+        member.role === 'custom'
+          ? await this.usersService.accessSubject(member)
+          : member,
+        `step.${key}`,
+      )
+    ) {
       throw new BadRequestException(
         'Seçilen kişi bu adımın rolüne sahip değil',
       );

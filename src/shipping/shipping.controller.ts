@@ -1,4 +1,9 @@
 import {
+  RequirePermissions,
+  hasPermission,
+  requireCustomPermissions,
+} from '../common/access/permissions';
+import {
   BadRequestException,
   Body,
   Controller,
@@ -31,6 +36,7 @@ import { ShippingService } from './shipping.service';
 
 @Controller('shipping')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@RequirePermissions('shipping.read')
 export class ShippingController {
   constructor(
     private readonly shippingService: ShippingService,
@@ -79,14 +85,30 @@ export class ShippingController {
    * sevkiyat yetkisi olan sofor de bu ucu kullanabilsin diye burada duruyor.
    */
   @Get('drivers')
+  @RequirePermissions('shipping.write')
   @Roles('owner', 'sofor')
   async drivers(@CurrentUser() authUser: AuthenticatedUser) {
     const users = await this.usersService.findByOrganization(
       new ObjectId(authUser.organizationId),
     );
 
-    return users
-      .filter((user) => user.role === 'sofor' || user.role === 'owner')
+    const activeUsers = users.filter(
+      (user) =>
+        user.status === 'active' ||
+        (authUser.role !== 'custom' && user.role !== 'custom'),
+    );
+    const eligible = await Promise.all(
+      activeUsers.map(async (user) =>
+        hasPermission(
+          user.role === 'custom'
+            ? await this.usersService.accessSubject(user)
+            : user,
+          'shipping.write',
+        ),
+      ),
+    );
+    return activeUsers
+      .filter((_, index) => eligible[index])
       .map((user) => ({
         id: user._id.toHexString(),
         name: user.name,
@@ -108,6 +130,7 @@ export class ShippingController {
   }
 
   @Post()
+  @RequirePermissions('shipping.write')
   @Roles('owner', 'sofor')
   async create(
     @CurrentUser() authUser: AuthenticatedUser,
@@ -120,6 +143,7 @@ export class ShippingController {
     let customerName = dto.customerName?.trim();
 
     if (dto.customerId) {
+      requireCustomPermissions(authUser, 'finance.read');
       const customer = await this.customersService.findById(
         organizationId,
         new ObjectId(dto.customerId),
@@ -143,6 +167,7 @@ export class ShippingController {
     let workOrderCode: string | null = null;
 
     if (dto.workOrderId) {
+      requireCustomPermissions(authUser, 'work.read');
       const workOrder = await this.workOrdersService.findById(
         organizationId,
         new ObjectId(dto.workOrderId),
@@ -151,7 +176,11 @@ export class ShippingController {
       workOrderCode = workOrder.code;
     }
 
-    const driver = await this.resolveDriver(organizationId, dto.driverUserId);
+    const driver = await this.resolveDriver(
+      organizationId,
+      dto.driverUserId,
+      authUser.role === 'custom',
+    );
 
     const doc = await this.shippingService.create({
       organizationId,
@@ -173,6 +202,7 @@ export class ShippingController {
   }
 
   @Patch(':id')
+  @RequirePermissions('shipping.write')
   @Roles('owner', 'sofor')
   async update(
     @CurrentUser() authUser: AuthenticatedUser,
@@ -183,7 +213,11 @@ export class ShippingController {
     const driver =
       dto.driverUserId === undefined
         ? undefined
-        : await this.resolveDriver(organizationId, dto.driverUserId);
+        : await this.resolveDriver(
+            organizationId,
+            dto.driverUserId,
+            authUser.role === 'custom',
+          );
 
     const doc = await this.shippingService.update(
       organizationId,
@@ -216,6 +250,7 @@ export class ShippingController {
   }
 
   @Patch(':id/status')
+  @RequirePermissions('shipping.write')
   @Roles('owner', 'sofor')
   async updateStatus(
     @CurrentUser() authUser: AuthenticatedUser,
@@ -238,6 +273,7 @@ export class ShippingController {
   private async resolveDriver(
     organizationId: ObjectId,
     driverUserId: string | null | undefined,
+    checkEligibility: boolean,
   ): Promise<{ id: ObjectId; name: string } | null> {
     if (!driverUserId) {
       return null;
@@ -245,7 +281,17 @@ export class ShippingController {
 
     const user = await this.usersService.findById(new ObjectId(driverUserId));
 
-    if (!user.organizationId.equals(organizationId)) {
+    if (
+      !user.organizationId.equals(organizationId) ||
+      ((checkEligibility || user.role === 'custom') &&
+        (user.status !== 'active' ||
+          !hasPermission(
+            user.role === 'custom'
+              ? await this.usersService.accessSubject(user)
+              : user,
+            'shipping.write',
+          )))
+    ) {
       throw new NotFoundException('Şoför bulunamadı');
     }
 

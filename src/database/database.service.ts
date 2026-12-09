@@ -58,6 +58,9 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       .createIndex({ slug: 1 }, { unique: true });
     await this.catalogDb.collection('users').createIndex({ organizationId: 1 });
     await this.catalogDb
+      .collection('roles')
+      .createIndex({ organizationId: 1, nameKey: 1 }, { unique: true });
+    await this.catalogDb
       .collection('work_orders')
       .createIndex({ organizationId: 1, createdAt: -1 });
     await this.catalogDb

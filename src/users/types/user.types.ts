@@ -1,7 +1,9 @@
 import { ObjectId } from 'mongodb';
 import { MemberRole } from '../../common/process/process.constants';
 
-export type UserRole = 'owner' | MemberRole;
+import { Permission } from '../../common/access/permissions';
+
+export type UserRole = 'owner' | 'custom' | MemberRole;
 export type UserStatus = 'active' | 'disabled';
 
 export interface UserDocument {
@@ -12,6 +14,7 @@ export interface UserDocument {
   name: string;
   phone: string;
   role: UserRole;
+  roleId?: ObjectId;
   status: UserStatus;
   /** Kilide kadar sayilan ardisik hatali giris. Eski kayitlarda yok. */
   failedLoginCount?: number;
@@ -29,6 +32,9 @@ export interface UserResponse {
   email: string;
   phone: string;
   role: UserRole;
+  roleId?: string;
+  roleName?: string;
+  permissions?: Permission[];
   status: UserStatus;
   organizationId: string;
 }
@@ -40,5 +46,6 @@ export interface CreateUserInput {
   name: string;
   phone: string;
   role: UserRole;
+  roleId?: ObjectId;
   termsAcceptedAt?: Date;
 }

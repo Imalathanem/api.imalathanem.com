@@ -17,7 +17,7 @@ import { MailMessage, MailService } from '../mail/mail.service';
  */
 export async function createAuthTestApp(): Promise<{
   app: INestApplication;
-  /** Gonderilen e-postalar; gercek SMTP yerine buraya dusurulur. */
+  /** Gonderilen e-postalar; gercek Resend yerine buraya dusurulur. */
   mails: MailMessage[];
   close: () => Promise<void>;
 }> {
@@ -48,7 +48,6 @@ export async function createAuthTestApp(): Promise<{
   })
     .overrideProvider(MailService)
     .useValue({
-      isConfigured: () => true,
       send: async (message: MailMessage) => {
         mails.push(message);
       },

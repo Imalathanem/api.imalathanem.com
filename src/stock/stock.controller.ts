@@ -1,3 +1,4 @@
+import { RequirePermissions } from '../common/access/permissions';
 import {
   Body,
   Controller,
@@ -28,6 +29,7 @@ import { StockService } from './stock.service';
 
 @Controller('stock')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@RequirePermissions('stock.read')
 export class StockController {
   constructor(
     private readonly stockService: StockService,
@@ -77,6 +79,7 @@ export class StockController {
   }
 
   @Post()
+  @RequirePermissions('stock.write')
   @Roles('owner', 'usta')
   async create(
     @CurrentUser() authUser: AuthenticatedUser,
@@ -102,6 +105,7 @@ export class StockController {
   }
 
   @Patch(':id')
+  @RequirePermissions('stock.write')
   @Roles('owner', 'usta')
   async update(
     @CurrentUser() authUser: AuthenticatedUser,
@@ -140,6 +144,7 @@ export class StockController {
   }
 
   @Post(':id/movements')
+  @RequirePermissions('stock.write')
   @Roles('owner', 'usta')
   async addMovement(
     @CurrentUser() authUser: AuthenticatedUser,

@@ -25,6 +25,7 @@ const WRITE_METHODS = ['POST', 'PUT', 'PATCH'];
 interface IdempotencyDocument {
   _id: string;
   requestHash: string;
+  accessHash?: string;
   status: 'processing' | 'done';
   statusCode?: number;
   body?: unknown;
@@ -76,7 +77,18 @@ export class IdempotencyInterceptor implements NestInterceptor {
       )
       .digest('hex');
 
-    return from(this.claim(id, requestHash)).pipe(
+    const accessHash = createHash('sha256')
+      .update(
+        JSON.stringify([
+          request.user.role,
+          [...(request.user.permissions ?? [])].sort(),
+        ]),
+      )
+      .digest('hex');
+
+    return from(
+      this.claim(id, requestHash, accessHash, request.user.role === 'custom'),
+    ).pipe(
       mergeMap((stored) => {
         if (stored) {
           response.status(stored.statusCode ?? 200);
@@ -116,11 +128,14 @@ export class IdempotencyInterceptor implements NestInterceptor {
   private async claim(
     id: string,
     requestHash: string,
+    accessHash: string,
+    customRole: boolean,
   ): Promise<IdempotencyDocument | null> {
     try {
       await this.collection().insertOne({
         _id: id,
         requestHash,
+        accessHash,
         status: 'processing',
         expiresAt: new Date(Date.now() + TTL_MS),
       });
@@ -138,12 +153,19 @@ export class IdempotencyInterceptor implements NestInterceptor {
 
     if (!existing) {
       // Onceki deneme hata verip silindi; bu istek yeniden sahiplensin.
-      return this.claim(id, requestHash);
+      return this.claim(id, requestHash, accessHash, customRole);
     }
 
     if (existing.requestHash !== requestHash) {
       throw new UnprocessableEntityException(
         'Bu işlem anahtarı farklı bir istekle kullanılmış',
+      );
+    }
+
+    // Role changes may restrict fields in a previously cached response.
+    if (existing.accessHash ? existing.accessHash !== accessHash : customRole) {
+      throw new ConflictException(
+        'Yetkiler değiştiği için önceki işlem yanıtı gösterilemiyor',
       );
     }
 

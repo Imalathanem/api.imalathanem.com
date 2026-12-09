@@ -141,7 +141,12 @@ export class AuthService {
     }
 
     return {
-      user: this.usersService.toResponse(user),
+      user: this.usersService.toResponse(
+        user,
+        user.role === 'custom'
+          ? await this.usersService.requireAccess(user)
+          : undefined,
+      ),
       organization: this.organizationsService.toResponse(organization),
       accessToken: this.createAccessToken(user, session._id),
       refreshToken: token,
@@ -198,7 +203,12 @@ export class AuthService {
     }
 
     return {
-      user: this.usersService.toResponse(user),
+      user: this.usersService.toResponse(
+        user,
+        user.role === 'custom'
+          ? await this.usersService.requireAccess(user)
+          : undefined,
+      ),
       organization: this.organizationsService.toResponse(organization),
     };
   }
@@ -208,10 +218,14 @@ export class AuthService {
     organization: OrganizationDocument,
     meta: SessionMeta,
   ): Promise<AuthSessionResponse> {
+    const access =
+      user.role === 'custom'
+        ? await this.usersService.requireAccess(user)
+        : undefined;
     const { session, token } = await this.sessionsService.create(user, meta);
 
     return {
-      user: this.usersService.toResponse(user),
+      user: this.usersService.toResponse(user, access),
       organization: this.organizationsService.toResponse(organization),
       accessToken: this.createAccessToken(user, session._id),
       refreshToken: token,

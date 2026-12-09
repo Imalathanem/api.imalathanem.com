@@ -1,3 +1,4 @@
+import { RequirePermissions } from '../common/access/permissions';
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ObjectId } from 'mongodb';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -15,6 +16,7 @@ export class ReportsController {
 
   /** Geciken is ve kritik stok; mali veri yok, tum rollere acik. */
   @Get('operations')
+  @RequirePermissions('work.read', 'stock.read')
   async operations(@CurrentUser() authUser: AuthenticatedUser) {
     return this.reportsService.getOperations(
       new ObjectId(authUser.organizationId),
@@ -23,6 +25,7 @@ export class ReportsController {
 
   /** Mali ozet: ciro ve alacak usta/sofor rolune acik degil. */
   @Get('summary')
+  @RequirePermissions('reports.finance')
   @Roles('owner', 'teklif')
   async summary(
     @CurrentUser() authUser: AuthenticatedUser,

@@ -36,6 +36,7 @@ describe('UsersService hatali giris kilidi', () => {
       { getCatalogDb: () => db } as unknown as DatabaseService,
       {} as OrganizationsService,
       {} as SessionsService,
+      {} as never,
     );
   });
 

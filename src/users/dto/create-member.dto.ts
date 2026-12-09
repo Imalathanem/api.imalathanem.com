@@ -1,6 +1,8 @@
 import {
   IsEmail,
   IsIn,
+  IsMongoId,
+  ValidateIf,
   IsNotEmpty,
   IsString,
   Matches,
@@ -32,6 +34,11 @@ export class CreateMemberDto {
   @IsNewPassword()
   password!: string;
 
+  @ValidateIf((_, value) => value !== undefined)
   @IsIn(MEMBER_ROLES, { message: 'Geçersiz rol' })
-  role!: MemberRole;
+  role?: MemberRole;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsMongoId({ message: 'Geçersiz rol' })
+  roleId?: string;
 }

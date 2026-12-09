@@ -46,7 +46,13 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('Kullanıcı hesabı devre dışı');
     }
 
+    const access =
+      user.role === 'custom'
+        ? await this.usersService.requireAccess(user)
+        : undefined;
+
     return {
+      ...(access && { permissions: access.permissions }),
       userId: user._id.toHexString(),
       sessionId: payload.sid,
       organizationId: user.organizationId.toHexString(),

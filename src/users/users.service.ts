@@ -4,9 +4,19 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
-import { ObjectId } from 'mongodb';
-import { getAvailableRoles } from '../common/process/process.constants';
+import { MongoServerError, ObjectId } from 'mongodb';
+import {
+  AccessSubject,
+  expandPermissions,
+  Permission,
+} from '../common/access/permissions';
+import { RolesService } from './roles.service';
+import {
+  getAvailableRoles,
+  MemberRole,
+} from '../common/process/process.constants';
 import { DatabaseService } from '../database/database.service';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { SessionsService } from '../sessions/sessions.service';
@@ -18,7 +28,6 @@ import {
   UserDocument,
   UserResponse,
   UserRole,
-  UserStatus,
 } from './types/user.types';
 import { hashPassword } from '../auth/password-hash';
 
@@ -32,6 +41,7 @@ export class UsersService {
     private readonly databaseService: DatabaseService,
     private readonly organizationsService: OrganizationsService,
     private readonly sessionsService: SessionsService,
+    private readonly rolesService: RolesService,
   ) {}
 
   async create(input: CreateUserInput): Promise<UserDocument> {
@@ -51,16 +61,24 @@ export class UsersService {
       name: input.name.trim(),
       phone: input.phone.trim(),
       role: input.role,
+      ...(input.roleId && { roleId: input.roleId }),
       status: 'active',
       termsAcceptedAt: input.termsAcceptedAt ?? null,
       createdAt: now,
       updatedAt: now,
     };
 
-    await this.databaseService
-      .getCatalogDb()
-      .collection<UserDocument>(USERS_COLLECTION)
-      .insertOne(user);
+    try {
+      await this.databaseService
+        .getCatalogDb()
+        .collection<UserDocument>(USERS_COLLECTION)
+        .insertOne(user);
+    } catch (error) {
+      if (error instanceof MongoServerError && error.code === 11000) {
+        throw new ConflictException('Bu e-posta adresi zaten kayıtlı');
+      }
+      throw error;
+    }
 
     return user;
   }
@@ -69,21 +87,7 @@ export class UsersService {
     organizationId: ObjectId,
     dto: CreateMemberDto,
   ): Promise<UserDocument> {
-    const organization =
-      await this.organizationsService.findById(organizationId);
-    const availableRoles = getAvailableRoles(organization.processSteps);
-
-    if (!organization.processSteps || organization.processSteps.length === 0) {
-      throw new BadRequestException(
-        'Önce imalat süreci adımlarını yapılandırmalısınız',
-      );
-    }
-
-    if (!availableRoles.includes(dto.role)) {
-      throw new BadRequestException(
-        'Bu rol seçili süreç adımları için uygun değil',
-      );
-    }
+    const assignment = await this.resolveMemberRole(organizationId, dto);
 
     const passwordHash = await hashPassword(dto.password);
 
@@ -93,8 +97,67 @@ export class UsersService {
       passwordHash,
       name: dto.name,
       phone: dto.phone,
-      role: dto.role,
+      ...assignment,
     });
+  }
+
+  private async resolveMemberRole(
+    organizationId: ObjectId,
+    input: { role?: MemberRole; roleId?: string },
+  ): Promise<{ role: UserRole; roleId?: ObjectId }> {
+    if ((input.role === undefined) === (input.roleId === undefined)) {
+      throw new BadRequestException('Bir rol seçin');
+    }
+    const organization =
+      await this.organizationsService.findById(organizationId);
+    if (!organization.processSteps?.length) {
+      throw new BadRequestException(
+        'Önce imalat süreci adımlarını yapılandırmalısınız',
+      );
+    }
+    if (input.roleId !== undefined) {
+      const roleId = new ObjectId(input.roleId);
+      if (!(await this.rolesService.find(organizationId, roleId))) {
+        throw new NotFoundException('Rol bulunamadı');
+      }
+      return { role: 'custom', roleId };
+    }
+    if (
+      !input.role ||
+      !getAvailableRoles(organization.processSteps).includes(input.role)
+    ) {
+      throw new BadRequestException(
+        'Bu rol seçili süreç adımları için uygun değil',
+      );
+    }
+    return { role: input.role };
+  }
+
+  async resolveAccess(user: UserDocument): Promise<
+    | {
+        roleName: string;
+        permissions: Permission[];
+      }
+    | undefined
+  > {
+    if (user.role !== 'custom' || !user.roleId) return undefined;
+    const role = await this.rolesService.find(user.organizationId, user.roleId);
+    if (!role) return undefined;
+    return {
+      roleName: role.name,
+      permissions: expandPermissions(role.selectedPermissions),
+    };
+  }
+
+  async requireAccess(user: UserDocument) {
+    if (user.role !== 'custom') return undefined;
+    const access = await this.resolveAccess(user);
+    if (!access) throw new UnauthorizedException('Rol erişimi bulunamadı');
+    return access;
+  }
+
+  async accessSubject(user: UserDocument): Promise<AccessSubject> {
+    return { role: user.role, ...(await this.resolveAccess(user)) };
   }
 
   async findByOrganization(organizationId: ObjectId): Promise<UserDocument[]> {
@@ -142,45 +205,29 @@ export class UsersService {
       throw new NotFoundException('Kullanıcı bulunamadı');
     }
 
-    if (user.role === 'owner') {
-      if (dto.role !== undefined) {
-        throw new ForbiddenException('Sahip rolü değiştirilemez');
-      }
-
-      if (dto.status === 'disabled' && user._id.equals(actorUserId)) {
-        throw new ForbiddenException(
-          'Kendi hesabınızı devre dışı bırakamazsınız',
-        );
-      }
+    const changesRole = dto.role !== undefined || dto.roleId !== undefined;
+    if (user.role === 'owner' && changesRole) {
+      throw new ForbiddenException('Sahip rolü değiştirilemez');
+    }
+    if (
+      user.role === 'owner' &&
+      dto.status === 'disabled' &&
+      user._id.equals(actorUserId)
+    ) {
+      throw new ForbiddenException(
+        'Kendi hesabınızı devre dışı bırakamazsınız',
+      );
     }
 
-    if (dto.role !== undefined) {
-      const organization =
-        await this.organizationsService.findById(organizationId);
-      const availableRoles = getAvailableRoles(organization.processSteps);
-
-      if (!availableRoles.includes(dto.role)) {
-        throw new BadRequestException(
-          'Bu rol seçili süreç adımları için uygun değil',
-        );
-      }
-
-      if (user.role === 'owner') {
-        throw new ForbiddenException('Sahip rolü değiştirilemez');
-      }
-    }
-
-    const update: Partial<{
-      role: UserRole;
-      status: UserStatus;
-      updatedAt: Date;
-    }> = {
+    const assignment = changesRole
+      ? await this.resolveMemberRole(organizationId, dto)
+      : undefined;
+    const update: Partial<
+      Pick<UserDocument, 'role' | 'roleId' | 'status' | 'updatedAt'>
+    > = {
       updatedAt: new Date(),
+      ...assignment,
     };
-
-    if (dto.role !== undefined) {
-      update.role = dto.role;
-    }
 
     if (dto.status !== undefined) {
       update.status = dto.status;
@@ -190,8 +237,11 @@ export class UsersService {
       .getCatalogDb()
       .collection<UserDocument>(USERS_COLLECTION)
       .findOneAndUpdate(
-        { _id: userId },
-        { $set: update },
+        { _id: userId, organizationId },
+        {
+          $set: update,
+          ...(assignment && !assignment.roleId && { $unset: { roleId: '' } }),
+        },
         { returnDocument: 'after' },
       );
 
@@ -290,13 +340,18 @@ export class UsersService {
       );
   }
 
-  toResponse(user: UserDocument): UserResponse {
+  toResponse(
+    user: UserDocument,
+    access?: Awaited<ReturnType<UsersService['resolveAccess']>>,
+  ): UserResponse {
     return {
       id: user._id.toHexString(),
       name: user.name,
       email: user.email,
       phone: user.phone,
       role: user.role,
+      ...(user.roleId && { roleId: user.roleId.toHexString() }),
+      ...access,
       status: user.status,
       organizationId: user.organizationId.toHexString(),
     };

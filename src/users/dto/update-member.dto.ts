@@ -1,4 +1,4 @@
-import { IsIn, IsOptional } from 'class-validator';
+import { IsIn, IsMongoId, ValidateIf } from 'class-validator';
 import {
   MEMBER_ROLES,
   MemberRole,
@@ -6,11 +6,15 @@ import {
 import { UserStatus } from '../types/user.types';
 
 export class UpdateMemberDto {
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsIn(MEMBER_ROLES, { message: 'Geçersiz rol' })
   role?: MemberRole;
 
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
+  @IsMongoId({ message: 'Geçersiz rol' })
+  roleId?: string;
+
+  @ValidateIf((_, value) => value !== undefined)
   @IsIn(['active', 'disabled'], { message: 'Geçersiz durum' })
   status?: UserStatus;
 }

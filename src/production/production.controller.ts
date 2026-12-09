@@ -1,4 +1,8 @@
 import {
+  RequirePermissions,
+  requireCustomPermissions,
+} from '../common/access/permissions';
+import {
   Body,
   Controller,
   Delete,
@@ -29,6 +33,7 @@ import { ProductionService } from './production.service';
 
 @Controller('production')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@RequirePermissions('production.read')
 export class ProductionController {
   constructor(
     private readonly productionService: ProductionService,
@@ -84,6 +89,7 @@ export class ProductionController {
   }
 
   @Post()
+  @RequirePermissions('production.write')
   @Roles('owner', 'usta')
   async create(
     @CurrentUser() authUser: AuthenticatedUser,
@@ -97,6 +103,7 @@ export class ProductionController {
     let workOrderCode: string | null = null;
 
     if (dto.workOrderId) {
+      requireCustomPermissions(authUser, 'work.read');
       const workOrder = await this.workOrdersService.findById(
         organizationId,
         new ObjectId(dto.workOrderId),
@@ -122,6 +129,7 @@ export class ProductionController {
   }
 
   @Patch(':id')
+  @RequirePermissions('production.write')
   @Roles('owner', 'usta')
   async update(
     @CurrentUser() authUser: AuthenticatedUser,
@@ -158,6 +166,7 @@ export class ProductionController {
   }
 
   @Patch(':id/status')
+  @RequirePermissions('production.write')
   @Roles('owner', 'usta')
   async updateStatus(
     @CurrentUser() authUser: AuthenticatedUser,

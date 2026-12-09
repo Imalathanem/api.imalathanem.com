@@ -1,3 +1,4 @@
+import { RequirePermissions } from '../common/access/permissions';
 import {
   Body,
   Controller,
@@ -29,6 +30,7 @@ import { UpdateCustomerDto } from './dto/update-customer.dto';
 
 @Controller('customers')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@RequirePermissions('finance.read')
 // Cari bakiye ve hareket icerir: saha ekibine (usta, sofor) kapali.
 // Metot uzerindeki @Roles bunu daraltir (silme yalnizca owner).
 @Roles('owner', 'teklif')
@@ -87,6 +89,7 @@ export class CustomersController {
   }
 
   @Post()
+  @RequirePermissions('finance.write')
   @Roles('owner', 'teklif')
   async create(
     @CurrentUser() authUser: AuthenticatedUser,
@@ -112,6 +115,7 @@ export class CustomersController {
   }
 
   @Patch(':id')
+  @RequirePermissions('finance.write')
   @Roles('owner', 'teklif')
   async update(
     @CurrentUser() authUser: AuthenticatedUser,
@@ -155,6 +159,7 @@ export class CustomersController {
   }
 
   @Post(':id/transactions')
+  @RequirePermissions('finance.write')
   @Roles('owner', 'teklif')
   async addTransaction(
     @CurrentUser() authUser: AuthenticatedUser,

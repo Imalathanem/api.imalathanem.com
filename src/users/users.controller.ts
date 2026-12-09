@@ -30,7 +30,7 @@ export class UsersController {
       new ObjectId(authUser.organizationId),
     );
 
-    return users.map((user) => this.usersService.toResponse(user));
+    return Promise.all(users.map((user) => this.toResponse(user)));
   }
 
   @Post()
@@ -43,7 +43,7 @@ export class UsersController {
       dto,
     );
 
-    return this.usersService.toResponse(user);
+    return this.toResponse(user);
   }
 
   @Patch(':id')
@@ -63,7 +63,14 @@ export class UsersController {
       dto,
     );
 
-    return this.usersService.toResponse(user);
+    return this.toResponse(user);
+  }
+
+  private async toResponse(
+    user: Awaited<ReturnType<UsersService['findById']>>,
+  ) {
+    const access = await this.usersService.resolveAccess(user);
+    return this.usersService.toResponse(user, access);
   }
 
   /** Sifresini unutan uyeye sahip yeni sifre verir. */

@@ -1,3 +1,4 @@
+import { RequirePermissions } from '../common/access/permissions';
 import {
   Body,
   Controller,
@@ -27,6 +28,7 @@ import { SaveInvoiceInput } from './types/invoice.types';
 
 @Controller('invoices')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@RequirePermissions('finance.read')
 @Roles('owner', 'teklif')
 export class InvoicesController {
   constructor(
@@ -80,6 +82,7 @@ export class InvoicesController {
   }
 
   @Post()
+  @RequirePermissions('finance.write')
   async create(
     @CurrentUser() authUser: AuthenticatedUser,
     @Body() dto: SaveInvoiceDto,
@@ -91,6 +94,7 @@ export class InvoicesController {
   }
 
   @Patch(':id')
+  @RequirePermissions('finance.write')
   async update(
     @CurrentUser() authUser: AuthenticatedUser,
     @Param('id') id: string,
@@ -105,6 +109,7 @@ export class InvoicesController {
   }
 
   @Delete(':id')
+  @RequirePermissions('finance.write')
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(
     @CurrentUser() authUser: AuthenticatedUser,
@@ -117,6 +122,7 @@ export class InvoicesController {
   }
 
   @Post(':id/issue')
+  @RequirePermissions('finance.write')
   async issue(
     @CurrentUser() authUser: AuthenticatedUser,
     @Param('id') id: string,
@@ -130,6 +136,7 @@ export class InvoicesController {
   }
 
   @Post(':id/cancel')
+  @RequirePermissions('finance.write')
   async cancel(
     @CurrentUser() authUser: AuthenticatedUser,
     @Param('id') id: string,

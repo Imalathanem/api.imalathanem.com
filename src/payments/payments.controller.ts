@@ -1,3 +1,4 @@
+import { RequirePermissions } from '../common/access/permissions';
 import {
   Body,
   Controller,
@@ -24,6 +25,7 @@ import { PaymentsService } from './payments.service';
 
 @Controller('payments')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@RequirePermissions('finance.read')
 @Roles('owner', 'teklif')
 export class PaymentsController {
   constructor(
@@ -71,6 +73,7 @@ export class PaymentsController {
   }
 
   @Post()
+  @RequirePermissions('finance.write')
   async create(
     @CurrentUser() authUser: AuthenticatedUser,
     @Body() dto: CreatePaymentDto,
@@ -97,6 +100,7 @@ export class PaymentsController {
   }
 
   @Post(':id/allocate')
+  @RequirePermissions('finance.write')
   async allocate(
     @CurrentUser() authUser: AuthenticatedUser,
     @Param('id') id: string,
@@ -114,6 +118,7 @@ export class PaymentsController {
   }
 
   @Post(':id/cancel')
+  @RequirePermissions('finance.write')
   async cancel(
     @CurrentUser() authUser: AuthenticatedUser,
     @Param('id') id: string,

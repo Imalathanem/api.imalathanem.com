@@ -1,4 +1,9 @@
 import {
+  Permission,
+  RequirePermissions,
+  requireCustomPermissions,
+} from '../common/access/permissions';
+import {
   BadRequestException,
   Body,
   Controller,
@@ -22,7 +27,11 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { AuthenticatedUser } from '../auth/types/auth.types';
-import { MAX_FILE_BYTES } from '../common/file/file.constants';
+import {
+  FileOwnerEntity,
+  FilePurpose,
+  MAX_FILE_BYTES,
+} from '../common/file/file.constants';
 import { StorageService } from '../storage/storage.service';
 import { UsersService } from '../users/users.service';
 import { ListFilesDto } from './dto/list-files.dto';
@@ -31,8 +40,17 @@ import { FilesService } from './files.service';
 import { MulterExceptionFilter } from './multer-exception.filter';
 import { MemoryUploadedFile } from './types/file.types';
 
+const FILE_ACCESS: Record<FileOwnerEntity, [Permission, Permission]> = {
+  work_order: ['work.read', 'work.write'],
+  production: ['production.read', 'production.write'],
+  shipment: ['shipping.read', 'shipping.write'],
+  customer: ['finance.read', 'finance.write'],
+  stock: ['stock.read', 'stock.write'],
+};
+
 @Controller('files')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@RequirePermissions()
 export class FilesController {
   constructor(
     private readonly filesService: FilesService,
@@ -53,6 +71,7 @@ export class FilesController {
   ) {
     const organizationId = new ObjectId(authUser.organizationId);
     const ownerId = new ObjectId(query.ownerId);
+    this.assertFileAccess(authUser, query.ownerEntity, false);
 
     await this.filesService.assertOwnerExists(
       organizationId,
@@ -92,6 +111,7 @@ export class FilesController {
 
     const organizationId = new ObjectId(authUser.organizationId);
     const ownerId = new ObjectId(dto.ownerId);
+    this.assertFileAccess(authUser, dto.ownerEntity, true, dto.purpose);
 
     await this.filesService.assertOwnerExists(
       organizationId,
@@ -123,9 +143,15 @@ export class FilesController {
     @CurrentUser() authUser: AuthenticatedUser,
     @Param('id') id: string,
   ): Promise<StreamableFile> {
+    const organizationId = new ObjectId(authUser.organizationId);
+    const fileId = this.toObjectId(id);
+    if (authUser.role === 'custom') {
+      const file = await this.filesService.findById(organizationId, fileId);
+      this.assertFileAccess(authUser, file.ownerEntity, false, file.purpose);
+    }
     const { doc, body } = await this.filesService.openStream(
-      new ObjectId(authUser.organizationId),
-      this.toObjectId(id),
+      organizationId,
+      fileId,
     );
 
     return new StreamableFile(body, {
@@ -141,10 +167,29 @@ export class FilesController {
     @CurrentUser() authUser: AuthenticatedUser,
     @Param('id') id: string,
   ): Promise<void> {
-    await this.filesService.remove(
-      new ObjectId(authUser.organizationId),
-      this.toObjectId(id),
-    );
+    const organizationId = new ObjectId(authUser.organizationId);
+    const fileId = this.toObjectId(id);
+    if (authUser.role === 'custom') {
+      const file = await this.filesService.findById(organizationId, fileId);
+      this.assertFileAccess(authUser, file.ownerEntity, true, file.purpose);
+    }
+    await this.filesService.remove(organizationId, fileId);
+  }
+
+  private assertFileAccess(
+    user: AuthenticatedUser,
+    owner: FileOwnerEntity,
+    write: boolean,
+    purpose?: FilePurpose | null,
+  ) {
+    const [readPermission, writePermission] = FILE_ACCESS[owner];
+    const permission =
+      write && owner === 'work_order' && purpose === 'olcu'
+        ? 'step.olcu'
+        : write
+          ? writePermission
+          : readPermission;
+    requireCustomPermissions(user, permission);
   }
 
   private contentDisposition(name: string): string {

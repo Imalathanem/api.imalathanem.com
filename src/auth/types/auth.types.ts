@@ -1,3 +1,4 @@
+import { Permission } from '../../common/access/permissions';
 import { OrganizationResponse } from '../../organizations/types/organization.types';
 import { UserResponse, UserRole } from '../../users/types/user.types';
 
@@ -24,4 +25,5 @@ export interface AuthenticatedUser {
   sessionId: string;
   organizationId: string;
   role: UserRole;
+  permissions?: Permission[];
 }

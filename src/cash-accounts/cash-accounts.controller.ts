@@ -1,3 +1,4 @@
+import { RequirePermissions } from '../common/access/permissions';
 import {
   Body,
   Controller,
@@ -27,6 +28,7 @@ import { UpdateCashAccountDto } from './dto/update-cash-account.dto';
 
 @Controller('cash-accounts')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@RequirePermissions('finance.read')
 @Roles('owner', 'teklif')
 export class CashAccountsController {
   constructor(
@@ -49,6 +51,7 @@ export class CashAccountsController {
   }
 
   @Post()
+  @RequirePermissions('finance.write')
   async create(
     @CurrentUser() authUser: AuthenticatedUser,
     @Body() dto: CreateCashAccountDto,
@@ -66,6 +69,7 @@ export class CashAccountsController {
   }
 
   @Post('transfers')
+  @RequirePermissions('finance.write')
   @HttpCode(HttpStatus.NO_CONTENT)
   async transfer(
     @CurrentUser() authUser: AuthenticatedUser,
@@ -83,6 +87,7 @@ export class CashAccountsController {
   }
 
   @Patch(':id')
+  @RequirePermissions('finance.write')
   async update(
     @CurrentUser() authUser: AuthenticatedUser,
     @Param('id') id: string,
@@ -97,6 +102,7 @@ export class CashAccountsController {
   }
 
   @Post(':id/archive')
+  @RequirePermissions('finance.write')
   @HttpCode(HttpStatus.NO_CONTENT)
   async archive(
     @CurrentUser() authUser: AuthenticatedUser,
