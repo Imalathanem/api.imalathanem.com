@@ -1,3 +1,5 @@
+import { SmsService } from '../sms/sms.service';
+import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes } from 'crypto';
@@ -37,6 +39,7 @@ export class PasswordResetService {
     private readonly sessionsService: SessionsService,
     private readonly mailService: MailService,
     private readonly configService: ConfigService,
+    private readonly smsService: SmsService,
   ) {}
 
   private collection() {
@@ -49,10 +52,10 @@ export class PasswordResetService {
    * Kayitli ve aktif hesaba sifirlama baglantisi gonderir. Hesap yoksa
    * sessizce doner: cagiran taraf her durumda ayni yaniti verir.
    */
-  async request(email: string): Promise<void> {
-    const user = await this.usersService.findByEmail(email);
+  async request(identity: ForgotPasswordDto): Promise<void> {
+    const user = await this.usersService.findLoginUser(identity);
 
-    if (!user || user.status === 'disabled') {
+    if (!user?.passwordHash || user.status === 'disabled') {
       return;
     }
 
@@ -82,6 +85,15 @@ export class PasswordResetService {
     ).replace(/\/+$/, '');
     const link = `${panelUrl}/sifre-sifirla?token=${token}`;
 
+    if (identity.phone && user.verifiedPhone) {
+      await this.smsService.send(
+        user.verifiedPhone,
+        `İmalathanem şifre sıfırlama bağlantınız 30 dakika geçerlidir. ${link}`,
+      );
+      return;
+    }
+
+    if (!user.email) return;
     await this.mailService.send({
       to: user.email,
       subject: 'İmalathanem şifre sıfırlama',

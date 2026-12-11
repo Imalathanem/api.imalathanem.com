@@ -41,7 +41,6 @@ describe('Idempotency-Key (HTTP)', () => {
       name: 'Veli Usta',
       email: `idem${counter}-${Date.now()}@ornek.com`,
       phone: '5551112244',
-      password: 'Usta12345',
       role: 'usta',
     };
   };

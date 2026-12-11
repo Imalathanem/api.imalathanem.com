@@ -182,7 +182,6 @@ export class WorkOrdersController {
         name: dto.name,
         email: dto.email,
         phone: dto.phone,
-        password: dto.password,
         role,
       },
     );
@@ -190,6 +189,8 @@ export class WorkOrdersController {
     return {
       id: user._id.toHexString(),
       name: user.name,
+      email: user.email ?? '',
+      phone: user.phone ?? '',
       role: user.role,
     };
   }

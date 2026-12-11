@@ -1,3 +1,4 @@
+import { SmsModule } from '../sms/sms.module';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
@@ -28,6 +29,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     OrganizationsModule,
     SessionsModule,
     MailModule,
+    SmsModule,
   ],
   controllers: [AuthController],
   providers: [AuthService, JwtStrategy, PasswordResetService],

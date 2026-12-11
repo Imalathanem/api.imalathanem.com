@@ -9,20 +9,26 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ObjectId } from 'mongodb';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OwnerGuard } from '../auth/guards/owner.guard';
 import { AuthenticatedUser } from '../auth/types/auth.types';
 import { CreateMemberDto } from './dto/create-member.dto';
+import { InviteMemberDto } from './dto/invite-member.dto';
 import { SetMemberPasswordDto } from './dto/set-member-password.dto';
 import { UpdateMemberDto } from './dto/update-member.dto';
+import { MemberInvitationsService } from './member-invitations.service';
 import { UsersService } from './users.service';
 
 @Controller('users')
 @UseGuards(JwtAuthGuard, OwnerGuard)
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly invitations: MemberInvitationsService,
+  ) {}
 
   @Get()
   async list(@CurrentUser() authUser: AuthenticatedUser) {
@@ -44,6 +50,23 @@ export class UsersController {
     );
 
     return this.toResponse(user);
+  }
+
+  @Post(':id/invitations')
+  @HttpCode(204)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async invite(
+    @CurrentUser() authUser: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: InviteMemberDto,
+  ): Promise<void> {
+    if (!ObjectId.isValid(id))
+      throw new NotFoundException('Kullanıcı bulunamadı');
+    await this.invitations.send(
+      new ObjectId(authUser.organizationId),
+      new ObjectId(id),
+      dto,
+    );
   }
 
   @Patch(':id')

@@ -29,6 +29,10 @@ import {
   UserResponse,
   UserRole,
 } from './types/user.types';
+import {
+  ForgotPasswordDto,
+  normalizeMobilePhone,
+} from '../auth/dto/forgot-password.dto';
 import { hashPassword } from '../auth/password-hash';
 
 /** Kilitten once izin verilen ardisik hatali giris sayisi. */
@@ -45,8 +49,8 @@ export class UsersService {
   ) {}
 
   async create(input: CreateUserInput): Promise<UserDocument> {
-    const email = input.email.trim().toLowerCase();
-    const existingUser = await this.findByEmail(email);
+    const email = input.email?.trim().toLowerCase();
+    const existingUser = email && (await this.findByEmail(email));
 
     if (existingUser) {
       throw new ConflictException('Bu e-posta adresi zaten kayıtlı');
@@ -56,10 +60,10 @@ export class UsersService {
     const user: UserDocument = {
       _id: new ObjectId(),
       organizationId: input.organizationId,
-      email,
-      passwordHash: input.passwordHash,
+      ...(email && { email }),
+      ...(input.passwordHash && { passwordHash: input.passwordHash }),
       name: input.name.trim(),
-      phone: input.phone.trim(),
+      ...(input.phone && { phone: input.phone.trim() }),
       role: input.role,
       ...(input.roleId && { roleId: input.roleId }),
       status: 'active',
@@ -89,12 +93,9 @@ export class UsersService {
   ): Promise<UserDocument> {
     const assignment = await this.resolveMemberRole(organizationId, dto);
 
-    const passwordHash = await hashPassword(dto.password);
-
     return this.create({
       organizationId,
       email: dto.email,
-      passwordHash,
       name: dto.name,
       phone: dto.phone,
       ...assignment,
@@ -176,6 +177,24 @@ export class UsersService {
       .findOne({ email: email.trim().toLowerCase() });
   }
 
+  async findLoginUser(
+    identity: ForgotPasswordDto,
+  ): Promise<UserDocument | null> {
+    if (identity.email !== undefined && identity.phone !== undefined) {
+      throw new BadRequestException('E-posta veya telefon numarası girin');
+    }
+
+    if (identity.phone) {
+      return this.databaseService
+        .getCatalogDb()
+        .collection<UserDocument>(USERS_COLLECTION)
+        .findOne({ verifiedPhone: normalizeMobilePhone(identity.phone) });
+    }
+
+    const user = identity.email ? await this.findByEmail(identity.email) : null;
+    return user?.verifiedInvitationChannel === 'sms' ? null : user;
+  }
+
   async findById(id: ObjectId): Promise<UserDocument> {
     const user = await this.databaseService
       .getCatalogDb()
@@ -240,7 +259,13 @@ export class UsersService {
         { _id: userId, organizationId },
         {
           $set: update,
-          ...(assignment && !assignment.roleId && { $unset: { roleId: '' } }),
+          ...(((assignment && !assignment.roleId) ||
+            dto.status === 'disabled') && {
+            $unset: {
+              ...(assignment && !assignment.roleId && { roleId: '' }),
+              ...(dto.status === 'disabled' && { invitation: '' }),
+            },
+          }),
         },
         { returnDocument: 'after' },
       );
@@ -299,6 +324,12 @@ export class UsersService {
       throw new NotFoundException('Kullanıcı bulunamadı');
     }
 
+    if (!user.passwordHash) {
+      throw new BadRequestException(
+        'Üye ilk şifresini davet bağlantısıyla belirlemeli',
+      );
+    }
+
     await this.setPassword(userId, password);
     await this.sessionsService.revokeAll(userId, undefined, 'password');
   }
@@ -347,8 +378,9 @@ export class UsersService {
     return {
       id: user._id.toHexString(),
       name: user.name,
-      email: user.email,
-      phone: user.phone,
+      email: user.email ?? '',
+      phone: user.phone ?? '',
+      invitationPending: !user.passwordHash,
       role: user.role,
       ...(user.roleId && { roleId: user.roleId.toHexString() }),
       ...access,

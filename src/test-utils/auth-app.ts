@@ -9,6 +9,7 @@ import { AuthModule } from '../auth/auth.module';
 import { DatabaseModule } from '../database/database.module';
 import { DevicesModule } from '../devices/devices.module';
 import { IdempotencyInterceptor } from '../idempotency/idempotency.interceptor';
+import { SmsService } from '../sms/sms.service';
 import { MailMessage, MailService } from '../mail/mail.service';
 
 /**
@@ -19,9 +20,11 @@ export async function createAuthTestApp(): Promise<{
   app: INestApplication;
   /** Gonderilen e-postalar; gercek Resend yerine buraya dusurulur. */
   mails: MailMessage[];
+  sms: { phone: string; text: string }[];
   close: () => Promise<void>;
 }> {
   const mails: MailMessage[] = [];
+  const sms: { phone: string; text: string }[] = [];
   const mongo = await startTestMongo();
 
   const moduleRef = await Test.createTestingModule({
@@ -52,6 +55,12 @@ export async function createAuthTestApp(): Promise<{
         mails.push(message);
       },
     })
+    .overrideProvider(SmsService)
+    .useValue({
+      send: async (phone: string, text: string) => {
+        sms.push({ phone, text });
+      },
+    })
     .compile();
 
   const app = moduleRef.createNestApplication();
@@ -61,6 +70,7 @@ export async function createAuthTestApp(): Promise<{
   return {
     app,
     mails,
+    sms,
     close: async () => {
       await app.close();
       await mongo.stop();
@@ -93,4 +103,29 @@ export async function registerOwner(
     .expect(201);
 
   return { response, email, password };
+}
+
+export function linkToken(message: string): string {
+  const token = message.match(/[?&]token=([A-Za-z0-9_-]+)/)?.[1];
+  if (!token) throw new Error('Mesajda bağlantı bulunamadı');
+  return token;
+}
+
+export async function acceptEmailInvitation(
+  app: INestApplication,
+  authorization: string,
+  userId: string,
+  mails: MailMessage[],
+  newPassword: string,
+): Promise<void> {
+  const http = request(app.getHttpServer());
+  await http
+    .post(`/users/${userId}/invitations`)
+    .set('Authorization', authorization)
+    .send({ channel: 'email' })
+    .expect(204);
+  await http
+    .post('/auth/accept-invitation')
+    .send({ token: linkToken(mails.at(-1)?.text ?? ''), newPassword })
+    .expect(204);
 }

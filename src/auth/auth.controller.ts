@@ -1,3 +1,4 @@
+import { MemberInvitationsService } from '../users/member-invitations.service';
 import {
   Body,
   Controller,
@@ -44,6 +45,7 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly passwordResetService: PasswordResetService,
+    private readonly invitations: MemberInvitationsService,
     private readonly sessionsService: SessionsService,
     private readonly configService: ConfigService,
   ) {}
@@ -122,9 +124,16 @@ export class AuthController {
   @HttpCode(204)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   forgotPassword(@Body() dto: ForgotPasswordDto): void {
-    void this.passwordResetService.request(dto.email).catch((error) => {
-      this.logger.error('Şifre sıfırlama e-postası gönderilemedi', error);
+    void this.passwordResetService.request(dto).catch(() => {
+      this.logger.error('Şifre sıfırlama bağlantısı gönderilemedi');
     });
+  }
+
+  @Post('accept-invitation')
+  @HttpCode(204)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async acceptInvitation(@Body() dto: ResetPasswordDto): Promise<void> {
+    await this.invitations.accept(dto.token, dto.newPassword);
   }
 
   @Post('reset-password')

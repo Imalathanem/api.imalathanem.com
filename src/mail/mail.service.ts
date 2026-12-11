@@ -23,13 +23,15 @@ export class MailService {
     this.isProduction = configService.get<string>('NODE_ENV') === 'production';
 
     if (!this.apiKey) {
-      this.logger.warn('RESEND_API_KEY tanımlanmadı. E-postalar gönderilmeyecek.');
+      this.logger.warn(
+        'RESEND_API_KEY tanımlanmadı. E-postalar gönderilmeyecek.',
+      );
     }
   }
 
-  async send(message: MailMessage): Promise<void> {
+  async send(message: MailMessage, requireDelivery = false): Promise<void> {
     if (!this.apiKey) {
-      if (this.isProduction) {
+      if (this.isProduction || requireDelivery) {
         throw new Error('RESEND_API_KEY tanımlanmadı.');
       }
 
@@ -53,7 +55,9 @@ export class MailService {
     await response.body?.cancel();
 
     if (!response.ok) {
-      throw new Error(`Resend e-postayı kabul etmedi (HTTP ${response.status}).`);
+      throw new Error(
+        `Resend e-postayı kabul etmedi (HTTP ${response.status}).`,
+      );
     }
   }
 }

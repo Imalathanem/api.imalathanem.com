@@ -6,13 +6,25 @@ import { Permission } from '../../common/access/permissions';
 export type UserRole = 'owner' | 'custom' | MemberRole;
 export type UserStatus = 'active' | 'disabled';
 
+export type InvitationChannel = 'email' | 'sms';
+
+export interface MemberInvitation {
+  tokenHash: string;
+  channel: InvitationChannel;
+  destination: string;
+  expiresAt: Date;
+}
+
 export interface UserDocument {
+  invitation?: MemberInvitation;
+  verifiedInvitationChannel?: InvitationChannel;
+  verifiedPhone?: string;
   _id: ObjectId;
   organizationId: ObjectId;
-  email: string;
-  passwordHash: string;
+  email?: string;
+  passwordHash?: string;
   name: string;
-  phone: string;
+  phone?: string;
   role: UserRole;
   roleId?: ObjectId;
   status: UserStatus;
@@ -27,6 +39,7 @@ export interface UserDocument {
 }
 
 export interface UserResponse {
+  invitationPending: boolean;
   id: string;
   name: string;
   email: string;
@@ -41,10 +54,10 @@ export interface UserResponse {
 
 export interface CreateUserInput {
   organizationId: ObjectId;
-  email: string;
-  passwordHash: string;
+  email?: string;
+  passwordHash?: string;
   name: string;
-  phone: string;
+  phone?: string;
   role: UserRole;
   roleId?: ObjectId;
   termsAcceptedAt?: Date;

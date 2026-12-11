@@ -1,5 +1,9 @@
 import * as request from 'supertest';
-import { createAuthTestApp, registerOwner } from '../test-utils/auth-app';
+import {
+  acceptEmailInvitation,
+  createAuthTestApp,
+  registerOwner,
+} from '../test-utils/auth-app';
 
 describe('Özel roller (HTTP)', () => {
   jest.setTimeout(120_000);
@@ -52,7 +56,6 @@ describe('Özel roller (HTTP)', () => {
       name: 'Ayşe Usta',
       phone: '5551112233',
       email: 'saha-role@ornek.com',
-      password: 'Sifre1234',
       roleId: role.id,
     };
     await http
@@ -71,9 +74,17 @@ describe('Özel roller (HTTP)', () => {
       roleId: role.id,
     });
 
+    const password = 'Sifre1234';
+    await acceptEmailInvitation(
+      app,
+      authorize(owner),
+      created.id,
+      testApp.mails,
+      password,
+    );
     const { body: login } = await http
       .post('/auth/login')
-      .send({ email: member.email, password: member.password })
+      .send({ email: member.email, password })
       .expect(200);
     const memberAuthorization = authorize(login.accessToken);
     await http

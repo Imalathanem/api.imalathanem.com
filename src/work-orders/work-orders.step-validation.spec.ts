@@ -363,9 +363,6 @@ describe('WorkOrdersController adim dogrulama', () => {
         'imalat',
         {
           name: 'Yeni Usta',
-          email: 'yeni@example.com',
-          phone: '05551112233',
-          password: 'sifre1234',
         },
       );
 
@@ -379,6 +376,8 @@ describe('WorkOrdersController adim dogrulama', () => {
       expect(member).toEqual({
         id: newUstaId.toHexString(),
         name: 'Yeni Usta',
+        email: '',
+        phone: '',
         role: 'usta',
       });
     });
@@ -394,7 +393,6 @@ describe('WorkOrdersController adim dogrulama', () => {
         name: 'Yeni Şoför',
         email: 'sofor@example.com',
         phone: '05551112233',
-        password: 'sifre1234',
       });
 
       expect(createMember).toHaveBeenCalledWith(
@@ -407,9 +405,6 @@ describe('WorkOrdersController adim dogrulama', () => {
       await expect(
         controller.createStepMember(authUser('owner'), 'olcu', {
           name: 'Yeni',
-          email: 'yeni@example.com',
-          phone: '05551112233',
-          password: 'sifre1234',
         }),
       ).rejects.toThrow(BadRequestException);
       expect(createMember).not.toHaveBeenCalled();
@@ -419,9 +414,6 @@ describe('WorkOrdersController adim dogrulama', () => {
       await expect(
         controller.createStepMember(authUser('sofor'), 'imalat', {
           name: 'Yeni Usta',
-          email: 'yeni@example.com',
-          phone: '05551112233',
-          password: 'sifre1234',
         }),
       ).rejects.toThrow(ForbiddenException);
     });

@@ -1,6 +1,6 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ClientSession, Db, MongoClient } from 'mongodb';
+import { ClientSession, Db, MongoClient, MongoServerError } from 'mongodb';
 
 @Injectable()
 export class DatabaseService implements OnModuleInit, OnModuleDestroy {
@@ -50,9 +50,31 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async ensureIndexes(): Promise<void> {
-    await this.catalogDb
-      .collection('users')
-      .createIndex({ email: 1 }, { unique: true });
+    const users = this.catalogDb.collection('users');
+    await users.createIndex(
+      { email: 1 },
+      {
+        name: 'users_email_present_unique',
+        unique: true,
+        partialFilterExpression: { email: { $type: 'string' } },
+      },
+    );
+    if ((await users.indexes()).some(({ name }) => name === 'email_1')) {
+      try {
+        await users.dropIndex('email_1');
+      } catch (error) {
+        if (!(error instanceof MongoServerError) || error.code !== 27)
+          throw error;
+      }
+    }
+    await users.createIndex(
+      { verifiedPhone: 1 },
+      {
+        unique: true,
+        partialFilterExpression: { verifiedPhone: { $type: 'string' } },
+      },
+    );
+    await users.createIndex({ 'invitation.tokenHash': 1 }, { sparse: true });
     await this.catalogDb
       .collection('organizations')
       .createIndex({ slug: 1 }, { unique: true });

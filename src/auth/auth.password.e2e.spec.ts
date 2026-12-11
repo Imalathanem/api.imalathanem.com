@@ -1,6 +1,10 @@
 import { INestApplication } from '@nestjs/common';
 import * as request from 'supertest';
-import { createAuthTestApp, registerOwner } from '../test-utils/auth-app';
+import {
+  acceptEmailInvitation,
+  createAuthTestApp,
+  registerOwner,
+} from '../test-utils/auth-app';
 
 /**
  * Sifre degisikligi e-posta altyapisi gerektirmez:
@@ -11,10 +15,11 @@ describe('Sifre yonetimi (HTTP)', () => {
   jest.setTimeout(120_000);
 
   let app: INestApplication;
+  let mails: Awaited<ReturnType<typeof createAuthTestApp>>['mails'];
   let close: () => Promise<void>;
 
   beforeAll(async () => {
-    ({ app, close } = await createAuthTestApp());
+    ({ app, close, mails } = await createAuthTestApp());
   });
 
   afterAll(async () => {
@@ -132,11 +137,17 @@ describe('Sifre yonetimi (HTTP)', () => {
           name: 'Veli Usta',
           email: memberEmail,
           phone: '5551112244',
-          password: 'Usta12345',
           role: 'usta',
         })
         .expect(201);
 
+      await acceptEmailInvitation(
+        app,
+        ownerAuth,
+        member.body.id,
+        mails,
+        'Usta12345',
+      );
       const memberSession = await login(memberEmail, 'Usta12345').expect(200);
 
       return {

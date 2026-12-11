@@ -74,11 +74,11 @@ export class AuthService {
   }
 
   async login(dto: LoginDto, meta: SessionMeta): Promise<AuthSessionResponse> {
-    const user = await this.usersService.findByEmail(dto.email);
+    const user = await this.usersService.findLoginUser(dto);
 
-    if (!user) {
+    if (!user?.passwordHash) {
       await verifyPassword(await getDummyHash(), dto.password);
-      throw new UnauthorizedException('Geçersiz e-posta veya şifre');
+      throw new UnauthorizedException('Geçersiz giriş bilgileri');
     }
 
     if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
@@ -98,7 +98,7 @@ export class AuthService {
 
     if (!isPasswordValid) {
       await this.usersService.recordFailedLogin(user._id);
-      throw new UnauthorizedException('Geçersiz e-posta veya şifre');
+      throw new UnauthorizedException('Geçersiz giriş bilgileri');
     }
 
     if (user.failedLoginCount || user.lockedUntil) {
@@ -172,7 +172,10 @@ export class AuthService {
     const userId = new ObjectId(authUser.userId);
     const user = await this.usersService.findById(userId);
 
-    if (!(await verifyPassword(user.passwordHash, currentPassword))) {
+    if (
+      !user.passwordHash ||
+      !(await verifyPassword(user.passwordHash, currentPassword))
+    ) {
       throw new BadRequestException('Mevcut şifre hatalı');
     }
 
