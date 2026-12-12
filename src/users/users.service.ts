@@ -282,6 +282,41 @@ export class UsersService {
     return result;
   }
 
+  /**
+   * Platform operasyonu icin firmadan bagimsiz durum degisikligi. Pasife
+   * alinan kullanicinin daveti silinir ve acik oturumlari hemen duser.
+   * Firma sahibi pasife alinamaz: firmada aktif sahip kalmazdi; firma askiya
+   * alinmali.
+   */
+  async setStatus(
+    userId: ObjectId,
+    status: UserDocument['status'],
+  ): Promise<UserDocument> {
+    const user = await this.findById(userId);
+    if (user.role === 'owner' && status === 'disabled') {
+      throw new ConflictException(
+        'Firma sahibi pasife alınamaz; firmayı askıya alın',
+      );
+    }
+
+    await this.databaseService
+      .getCatalogDb()
+      .collection<UserDocument>(USERS_COLLECTION)
+      .updateOne(
+        { _id: userId },
+        {
+          $set: { status, updatedAt: new Date() },
+          ...(status === 'disabled' && { $unset: { invitation: '' } }),
+        },
+      );
+
+    if (status === 'disabled') {
+      await this.sessionsService.revokeAll(userId, undefined, 'disabled');
+    }
+
+    return { ...user, status };
+  }
+
   /** Yeni sifre; hatali deneme sayaci ve kilit de temizlenir. */
   async setPassword(userId: ObjectId, password: string): Promise<void> {
     const passwordHash = await hashPassword(password);

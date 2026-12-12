@@ -45,6 +45,20 @@ export function validateEnv(
       errors.push('CORS_ORIGINS production ortaminda localhost iceremez.');
     }
 
+    // Ops oturum cerezi bu gizli degerle imzalanir; anahtar tanimliysa zorunlu.
+    const opsSecret = read('OPS_SESSION_SECRET');
+    if (
+      read('OPS_ACCESS_KEY') &&
+      (opsSecret.length < MIN_SECRET_LENGTH ||
+        WEAK_SECRET_MARKERS.some((marker) =>
+          opsSecret.toLowerCase().includes(marker),
+        ))
+    ) {
+      errors.push(
+        `OPS_SESSION_SECRET production icin zorunlu: en az ${MIN_SECRET_LENGTH} karakter rastgele deger olmali.`,
+      );
+    }
+
     // Sifre sifirlama e-postasindaki baglanti bu adrese gider.
     if (!/^https:\/\//.test(read('PANEL_URL'))) {
       errors.push(

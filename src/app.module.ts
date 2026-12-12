@@ -17,6 +17,7 @@ import { HealthController } from './health/health.controller';
 import { IdempotencyInterceptor } from './idempotency/idempotency.interceptor';
 import { DatabaseModule } from './database/database.module';
 import { LedgerModule } from './ledger/ledger.module';
+import { OpsModule } from './ops/ops.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { ProductionModule } from './production/production.module';
 import { ReportsModule } from './reports/reports.module';
@@ -42,6 +43,7 @@ import { WorkOrdersModule } from './work-orders/work-orders.module';
     StorageModule,
     AuditModule,
     OrganizationsModule,
+    OpsModule,
     UsersModule,
     AuthModule,
     LedgerModule,

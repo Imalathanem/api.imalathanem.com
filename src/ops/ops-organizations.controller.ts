@@ -3,12 +3,13 @@ import {
   Body,
   Controller,
   Get,
-  Header,
   Param,
   Patch,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import {
   IsIn,
   IsMongoId,
@@ -17,9 +18,10 @@ import {
   MaxLength,
 } from 'class-validator';
 import { ObjectId } from 'mongodb';
+import { OrganizationsService } from '../organizations/organizations.service';
+import { OrganizationStatus } from '../organizations/types/organization.types';
 import { OpsAccessGuard } from './ops-access.guard';
-import { OrganizationsService } from './organizations.service';
-import { OrganizationStatus } from './types/organization.types';
+import { OpsAuditService } from './ops-audit.service';
 
 class ListOrganizationsDto {
   @IsOptional()
@@ -40,10 +42,12 @@ class UpdateStatusDto {
 @Controller('ops/organizations')
 @UseGuards(OpsAccessGuard)
 export class OpsOrganizationsController {
-  constructor(private readonly organizations: OrganizationsService) {}
+  constructor(
+    private readonly organizations: OrganizationsService,
+    private readonly audit: OpsAuditService,
+  ) {}
 
   @Get()
-  @Header('Cache-Control', 'no-store')
   list(@Query() query: ListOrganizationsDto) {
     return this.organizations.listForOps(
       query.search?.trim() ?? '',
@@ -52,12 +56,22 @@ export class OpsOrganizationsController {
   }
 
   @Patch(':id/status')
-  @Header('Cache-Control', 'no-store')
-  async updateStatus(@Param('id') id: string, @Body() dto: UpdateStatusDto) {
+  async updateStatus(
+    @Param('id') id: string,
+    @Body() dto: UpdateStatusDto,
+    @Req() request: Request,
+  ) {
     if (!ObjectId.isValid(id)) {
       throw new BadRequestException('Firma kimliği geçersiz');
     }
     await this.organizations.updateStatus(new ObjectId(id), dto.status);
+    await this.audit.record({
+      action: 'organization_status',
+      targetType: 'organization',
+      targetId: id,
+      summary: `Firma ${dto.status === 'disabled' ? 'askıya alındı' : 'yeniden etkinleştirildi'}`,
+      ip: request.ip ?? '',
+    });
     return { status: dto.status };
   }
 }

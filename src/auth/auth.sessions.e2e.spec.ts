@@ -9,6 +9,7 @@ import {
 import * as request from 'supertest';
 import { configureApp } from '../app.setup';
 import { DatabaseModule } from '../database/database.module';
+import { OpsModule } from '../ops/ops.module';
 import { AuthModule } from './auth.module';
 import { REFRESH_COOKIE } from './refresh-cookie';
 
@@ -46,6 +47,7 @@ describe('Auth oturum akisi (HTTP)', () => {
         }),
         DatabaseModule,
         AuthModule,
+        OpsModule,
       ],
     }).compile();
 
